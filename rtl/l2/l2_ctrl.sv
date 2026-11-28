@@ -1,8 +1,15 @@
 // l2_ctrl.sv — L2 bank controller + Directory Transaction Record (DTR)
+// resp routing assumes same-cycle bank response. Re-check when l2_bank has latency.
 // §16.3 (N3a, N13): bank access port and arbitration
 // §3.7: DTR — one outstanding transaction per bank, 5 pending_op codes
 // WP §3.2: "single serialized access port; service order not fixed"
 // Spec: WP §3.2, §3.7, WORK_BREAKDOWN_16.md §16.3, §16.5
+// WP ruling B9: three per-source FIFO queues (depth 4), fair rotation across sources.
+// B8 is closed (ruling AJ): an aborted access re-issues as a NEW request at the back of the
+// directory's per-line VC0 queue (invariant I4); the oldest pending request completes.
+// Combined with ruling B9 (per-source FIFO + round-robin at the bank), each source's request
+// order is preserved and cross-source ordering is not required by B8. The bank satisfies
+// both rulings without additional same-line ordering logic.
 
 `include "tile_pkg.sv"
 
@@ -59,32 +66,37 @@ module l2_ctrl
   output logic [LINE_BITS-1:0]        victim_data
 );
 
-  // ─── Arbitration — service order provisional (§12 item 9; BANK_ARB_TAP_FIRST in tile_pkg) ──
-  // ponytail: fixed priority; provisional ruling OI-4; adjust when profiling shows starvation.
+  // ─── Arbitration — three per-source FIFO queues, fair rotation (WP ruling B9) ──
+  // Depth 4 transactions each. Round-robin grant across non-empty queues.
+  // B8 is closed (ruling AJ): an aborted access re-issues as a NEW request at the back of the
+  // directory's per-line VC0 queue (invariant I4); the oldest pending request completes.
+  // Combined with ruling B9 (per-source FIFO + round-robin at the bank), each source's request
+  // order is preserved and cross-source ordering is not required by B8. The bank satisfies
+  // both rulings without additional same-line ordering logic.
+  localparam int ARB_DEPTH = 4;
+  localparam int ARB_PTR_W = $clog2(ARB_DEPTH);
+
   typedef enum logic [1:0] {
-    SRC_NONE = 2'd0,
-    SRC_L1   = 2'd1,
-    SRC_REM  = 2'd2,
-    SRC_TAP  = 2'd3
+    ARB_L1   = 2'd0,
+    ARB_REM  = 2'd1,
+    ARB_TAP  = 2'd2
   } src_t;
 
-  src_t winner;
+  // Per-source request queues
+  logic [ADDR_W-1:0]         req_q_addr  [3][ARB_DEPTH];
+  logic                      req_q_we    [3][ARB_DEPTH];
+  logic                      req_q_dirty [3][ARB_DEPTH];
+  logic [LINE_BITS-1:0]      req_q_wdata [3][ARB_DEPTH];
+  logic [ARB_PTR_W-1:0]      req_q_wr    [3];
+  logic [ARB_PTR_W-1:0]      req_q_rd    [3];
+  logic [ARB_PTR_W:0]        req_q_cnt   [3];
 
-  always_comb begin
-    if (BANK_ARB_TAP_FIRST) begin
-      if (tap_req_valid)      winner = SRC_TAP;
-      else if (rem_req_valid) winner = SRC_REM;
-      else if (l1_req_valid)  winner = SRC_L1;
-      else                    winner = SRC_NONE;
-    end else begin
-      if (l1_req_valid)       winner = SRC_L1;
-      else if (rem_req_valid) winner = SRC_REM;
-      else if (tap_req_valid) winner = SRC_TAP;
-      else                    winner = SRC_NONE;
-    end
-  end
+  // Round-robin arbiter state
+  logic [1:0] rr_ptr;  // next source to try: 0=L1, 1=REM, 2=TAP
+  logic [1:0] granted_src;
+  logic       grant_valid;
 
-  // ─── Mux request to bank ──────────────────────────────────────────────────
+  // Bank wiring
   logic                      bank_req_valid;
   logic [ADDR_W-1:0]         bank_req_addr;
   logic                      bank_req_we;
@@ -96,36 +108,115 @@ module l2_ctrl
   logic                      bank_resp_dirty;
   logic [L2_ADDR_TAG_W-1:0]  bank_resp_tag;
 
+  // push/release helpers (single driver for req_q_cnt / req_q_wr / req_q_rd)
+  wire push_l1  = l1_req_valid  && l1_req_ready;
+  wire push_rem = rem_req_valid && rem_req_ready;
+  wire push_tap = tap_req_valid && tap_req_ready;
+  wire pop_l1   = bank_req_valid && (granted_src == ARB_L1);
+  wire pop_rem  = bank_req_valid && (granted_src == ARB_REM);
+  wire pop_tap  = bank_req_valid && (granted_src == ARB_TAP);
+
+  // Source ready depends ONLY on own queue not full (not grant_valid, not bank_req_ready)
+  assign l1_req_ready  = (req_q_cnt[ARB_L1]  != (ARB_PTR_W + 1)'(ARB_DEPTH));
+  assign rem_req_ready = (req_q_cnt[ARB_REM] != (ARB_PTR_W + 1)'(ARB_DEPTH));
+  assign tap_req_ready = (req_q_cnt[ARB_TAP] != (ARB_PTR_W + 1)'(ARB_DEPTH));
+
+  // ONE always_ff drives req_q_wr, req_q_rd, req_q_cnt (no multi-driver)
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      req_q_wr[ARB_L1]  <= '0; req_q_rd[ARB_L1]  <= '0; req_q_cnt[ARB_L1]  <= '0;
+      req_q_wr[ARB_REM] <= '0; req_q_rd[ARB_REM] <= '0; req_q_cnt[ARB_REM] <= '0;
+      req_q_wr[ARB_TAP] <= '0; req_q_rd[ARB_TAP] <= '0; req_q_cnt[ARB_TAP] <= '0;
+    end else begin
+      // push payload + write pointer
+      if (push_l1) begin
+        req_q_addr[ARB_L1][req_q_wr[ARB_L1]]   <= l1_req_addr;
+        req_q_we[ARB_L1][req_q_wr[ARB_L1]]     <= l1_req_we;
+        req_q_dirty[ARB_L1][req_q_wr[ARB_L1]]  <= l1_req_dirty;
+        req_q_wdata[ARB_L1][req_q_wr[ARB_L1]]  <= l1_req_wdata;
+        req_q_wr[ARB_L1] <= req_q_wr[ARB_L1] + 1'b1;
+      end
+      if (push_rem) begin
+        req_q_addr[ARB_REM][req_q_wr[ARB_REM]]  <= rem_req_addr;
+        req_q_we[ARB_REM][req_q_wr[ARB_REM]]    <= rem_req_we;
+        req_q_dirty[ARB_REM][req_q_wr[ARB_REM]] <= rem_req_dirty;
+        req_q_wdata[ARB_REM][req_q_wr[ARB_REM]] <= rem_req_wdata;
+        req_q_wr[ARB_REM] <= req_q_wr[ARB_REM] + 1'b1;
+      end
+      if (push_tap) begin
+        req_q_addr[ARB_TAP][req_q_wr[ARB_TAP]]  <= tap_req_addr;
+        req_q_we[ARB_TAP][req_q_wr[ARB_TAP]]    <= tap_req_we;
+        req_q_dirty[ARB_TAP][req_q_wr[ARB_TAP]] <= tap_req_dirty;
+        req_q_wdata[ARB_TAP][req_q_wr[ARB_TAP]] <= tap_req_wdata;
+        req_q_wr[ARB_TAP] <= req_q_wr[ARB_TAP] + 1'b1;
+      end
+      // pop read pointer
+      if (pop_l1)  req_q_rd[ARB_L1]  <= req_q_rd[ARB_L1]  + 1'b1;
+      if (pop_rem) req_q_rd[ARB_REM] <= req_q_rd[ARB_REM] + 1'b1;
+      if (pop_tap) req_q_rd[ARB_TAP] <= req_q_rd[ARB_TAP] + 1'b1;
+      // occupancy: single assignment per source; same-cycle push+pop nets out
+      req_q_cnt[ARB_L1]  <= req_q_cnt[ARB_L1]  + (push_l1  ? 3'd1 : 3'd0) - (pop_l1  ? 3'd1 : 3'd0);
+      req_q_cnt[ARB_REM] <= req_q_cnt[ARB_REM] + (push_rem ? 3'd1 : 3'd0) - (pop_rem ? 3'd1 : 3'd0);
+      req_q_cnt[ARB_TAP] <= req_q_cnt[ARB_TAP] + (push_tap ? 3'd1 : 3'd0) - (pop_tap ? 3'd1 : 3'd0);
+    end
+  end
+
+  // round-robin pointer; wrap source 2 (ARB_TAP) back to source 0
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) rr_ptr <= 2'd0;
+    else if (bank_req_valid)
+      rr_ptr <= (granted_src == ARB_TAP) ? 2'd0 : granted_src + 2'd1;
+  end
+
+  // Combinational: find next non-empty queue in round-robin order
   always_comb begin
-    case (winner)
-      SRC_TAP: begin
-        bank_req_valid = tap_req_valid;
-        bank_req_addr  = tap_req_addr;
-        bank_req_we    = tap_req_we;
-        bank_req_dirty = tap_req_dirty;
-        bank_req_wdata = tap_req_wdata;
+    grant_valid = 1'b0;
+    granted_src = ARB_L1;
+    case (rr_ptr)
+      2'd0: begin
+        if (req_q_cnt[ARB_L1]  != 0) begin grant_valid = 1'b1; granted_src = ARB_L1;  end
+        else if (req_q_cnt[ARB_REM] != 0) begin grant_valid = 1'b1; granted_src = ARB_REM; end
+        else if (req_q_cnt[ARB_TAP] != 0) begin grant_valid = 1'b1; granted_src = ARB_TAP; end
       end
-      SRC_REM: begin
-        bank_req_valid = rem_req_valid;
-        bank_req_addr  = rem_req_addr;
-        bank_req_we    = rem_req_we;
-        bank_req_dirty = rem_req_dirty;
-        bank_req_wdata = rem_req_wdata;
+      2'd1: begin
+        if (req_q_cnt[ARB_REM] != 0) begin grant_valid = 1'b1; granted_src = ARB_REM; end
+        else if (req_q_cnt[ARB_TAP] != 0) begin grant_valid = 1'b1; granted_src = ARB_TAP; end
+        else if (req_q_cnt[ARB_L1]  != 0) begin grant_valid = 1'b1; granted_src = ARB_L1;  end
       end
-      default: begin // SRC_L1 / SRC_NONE
-        bank_req_valid = l1_req_valid;
-        bank_req_addr  = l1_req_addr;
-        bank_req_we    = l1_req_we;
-        bank_req_dirty = l1_req_dirty;
-        bank_req_wdata = l1_req_wdata;
+      default: begin // 2'd2
+        if (req_q_cnt[ARB_TAP] != 0) begin grant_valid = 1'b1; granted_src = ARB_TAP; end
+        else if (req_q_cnt[ARB_L1]  != 0) begin grant_valid = 1'b1; granted_src = ARB_L1;  end
+        else if (req_q_cnt[ARB_REM] != 0) begin grant_valid = 1'b1; granted_src = ARB_REM; end
       end
     endcase
   end
 
-  // ─── Ready signals: only the winning source gets ready ───────────────────
-  assign l1_req_ready  = bank_req_ready && (winner == SRC_L1);
-  assign rem_req_ready = bank_req_ready && (winner == SRC_REM);
-  assign tap_req_ready = bank_req_ready && (winner == SRC_TAP);
+  // Mux granted request to bank; issue grant from the queue head when bank_req_ready = 1
+  always_comb begin
+    case (granted_src)
+      ARB_TAP: begin
+        bank_req_valid = grant_valid && bank_req_ready;
+        bank_req_addr  = req_q_addr[ARB_TAP][req_q_rd[ARB_TAP]];
+        bank_req_we    = req_q_we[ARB_TAP][req_q_rd[ARB_TAP]];
+        bank_req_dirty = req_q_dirty[ARB_TAP][req_q_rd[ARB_TAP]];
+        bank_req_wdata = req_q_wdata[ARB_TAP][req_q_rd[ARB_TAP]];
+      end
+      ARB_REM: begin
+        bank_req_valid = grant_valid && bank_req_ready;
+        bank_req_addr  = req_q_addr[ARB_REM][req_q_rd[ARB_REM]];
+        bank_req_we    = req_q_we[ARB_REM][req_q_rd[ARB_REM]];
+        bank_req_dirty = req_q_dirty[ARB_REM][req_q_rd[ARB_REM]];
+        bank_req_wdata = req_q_wdata[ARB_REM][req_q_rd[ARB_REM]];
+      end
+      default: begin // ARB_L1
+        bank_req_valid = grant_valid && bank_req_ready;
+        bank_req_addr  = req_q_addr[ARB_L1][req_q_rd[ARB_L1]];
+        bank_req_we    = req_q_we[ARB_L1][req_q_rd[ARB_L1]];
+        bank_req_dirty = req_q_dirty[ARB_L1][req_q_rd[ARB_L1]];
+        bank_req_wdata = req_q_wdata[ARB_L1][req_q_rd[ARB_L1]];
+      end
+    endcase
+  end
 
   // ─── Bank instance ────────────────────────────────────────────────────────
   l2_bank u_bank (
@@ -148,9 +239,9 @@ module l2_ctrl
   );
 
   // ─── Route bank hit response to the right source ──────────────────────────
-  assign l1_resp_hit   = bank_resp_hit && (winner == SRC_L1);
+  assign l1_resp_hit   = bank_resp_hit && grant_valid && (granted_src == ARB_L1);
   assign l1_resp_data  = bank_resp_data;
-  assign rem_resp_hit  = bank_resp_hit && (winner == SRC_REM);
+  assign rem_resp_hit  = bank_resp_hit && grant_valid && (granted_src == ARB_REM);
   assign rem_resp_data = bank_resp_data;
   assign rem_resp_dirty = bank_resp_dirty;
 
@@ -173,5 +264,8 @@ module l2_ctrl
     end
   end
 
-endmodule
+  // R3 frozen bank port outputs reserved until tag-compare logic lands in l2_ctrl
+  logic _unused_ok;
+  assign _unused_ok = &{1'b0, bank_resp_tag, 1'b0};
 
+endmodule
