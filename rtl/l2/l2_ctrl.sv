@@ -1,5 +1,19 @@
 // l2_ctrl.sv — L2 bank controller + Directory Transaction Record (DTR)
-// resp routing assumes same-cycle bank response. Re-check when l2_bank has latency.
+// Response path: the SOURCE of a bank request is captured when the bank accepts
+// it (the cycle the request is popped from its per-source FIFO) and the response
+// is routed from that captured source — the live grant state is NOT used, so a
+// multi-cycle bank access still reaches the source that asked for it.
+// BANK_LATENCY (default 1) is the bank's fixed response latency: the bank holds
+// its response BANK_LATENCY cycles after the accept edge, and l2_ctrl delays the
+// captured source by the same amount (explicit response-valid path: the
+// l1_resp_valid / rem_resp_valid outputs).
+// R3 alignment with dir_ctrl's frozen bank port (semantic mapping, the physical
+// adapter lives in the joint testbench because dir_ctrl has no ready and pulses
+// bank_req_valid for exactly one cycle):
+//   bank_req_is_write <-> req_we        bank_req_dirty <-> req_dirty (N3a)
+//   bank_req_addr     <-> req_addr       bank_req_wdata <-> req_wdata
+//   bank_rsp_valid    <-> the explicit response-valid path above
+//   bank_rsp_rdata    <-> resp_rdata
 // §16.3 (N3a, N13): bank access port and arbitration
 // §3.7: DTR — one outstanding transaction per bank, 5 pending_op codes
 // WP §3.2: "single serialized access port; service order not fixed"
@@ -15,7 +29,12 @@
 
 module l2_ctrl
   import tile_pkg::*;
-(
+#(
+  // Bank response latency in cycles. The bank contract is a registered response
+  // one cycle after the accept edge; a slower bank with the same fixed-latency
+  // contract is supported by raising this value.
+  parameter int BANK_LATENCY = 1
+) (
   input  logic                        clk,
   input  logic                        rst_n,
 
@@ -27,7 +46,8 @@ module l2_ctrl
   input  logic                        l1_req_dirty,
   input  logic [LINE_BITS-1:0]        l1_req_wdata,
   output logic                        l1_req_ready,
-  // Fill data returned to L1 on a hit
+  // Fill data returned to L1 on a hit (l1_resp_valid = explicit response-valid)
+  output logic                        l1_resp_valid,
   output logic                        l1_resp_hit,
   output logic [LINE_BITS-1:0]        l1_resp_data,
 
@@ -38,6 +58,7 @@ module l2_ctrl
   input  logic                        rem_req_dirty,
   input  logic [LINE_BITS-1:0]        rem_req_wdata,
   output logic                        rem_req_ready,
+  output logic                        rem_resp_valid,
   output logic                        rem_resp_hit,
   output logic [LINE_BITS-1:0]        rem_resp_data,
   output logic                        rem_resp_dirty, // current dirty bit
@@ -107,14 +128,26 @@ module l2_ctrl
   logic [LINE_BITS-1:0]      bank_resp_data;
   logic                      bank_resp_dirty;
   logic [L2_ADDR_TAG_W-1:0]  bank_resp_tag;
+  logic                      bank_accept;    // the bank took the request this cycle
+
+  // ─── Response path: capture the source at the bank accept ─────────────────
+  // The bank presents its response BANK_LATENCY cycles after the accept edge
+  // (contract: a registered response, one cycle after the accept). The source
+  // of the accepted request travels down a delay line of the same depth, so a
+  // multi-cycle bank access still routes its response to the right source.
+  localparam int LAT = (BANK_LATENCY < 1) ? 1 : BANK_LATENCY;
+  logic [1:0]              rsp_src_d [LAT];
+  logic                    rsp_v_d   [LAT];
 
   // push/release helpers (single driver for req_q_cnt / req_q_wr / req_q_rd)
   wire push_l1  = l1_req_valid  && l1_req_ready;
   wire push_rem = rem_req_valid && rem_req_ready;
   wire push_tap = tap_req_valid && tap_req_ready;
-  wire pop_l1   = bank_req_valid && (granted_src == ARB_L1);
-  wire pop_rem  = bank_req_valid && (granted_src == ARB_REM);
-  wire pop_tap  = bank_req_valid && (granted_src == ARB_TAP);
+  // pop == "the bank accepted the request" (valid && ready), never valid alone
+  assign bank_accept = bank_req_valid && bank_req_ready;
+  wire pop_l1   = bank_accept && (granted_src == ARB_L1);
+  wire pop_rem  = bank_accept && (granted_src == ARB_REM);
+  wire pop_tap  = bank_accept && (granted_src == ARB_TAP);
 
   // Source ready depends ONLY on own queue not full (not grant_valid, not bank_req_ready)
   assign l1_req_ready  = (req_q_cnt[ARB_L1]  != (ARB_PTR_W + 1)'(ARB_DEPTH));
@@ -164,7 +197,7 @@ module l2_ctrl
   // round-robin pointer; wrap source 2 (ARB_TAP) back to source 0
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) rr_ptr <= 2'd0;
-    else if (bank_req_valid)
+    else if (bank_accept)
       rr_ptr <= (granted_src == ARB_TAP) ? 2'd0 : granted_src + 2'd1;
   end
 
@@ -191,25 +224,27 @@ module l2_ctrl
     endcase
   end
 
-  // Mux granted request to bank; issue grant from the queue head when bank_req_ready = 1
+  // Mux the granted request to the bank. The request is held at the queue head
+  // until the bank accepts it (valid is NOT gated by ready: the bank sees a
+  // stable request and the queue pops on the accept).
   always_comb begin
     case (granted_src)
       ARB_TAP: begin
-        bank_req_valid = grant_valid && bank_req_ready;
+        bank_req_valid = grant_valid;
         bank_req_addr  = req_q_addr[ARB_TAP][req_q_rd[ARB_TAP]];
         bank_req_we    = req_q_we[ARB_TAP][req_q_rd[ARB_TAP]];
         bank_req_dirty = req_q_dirty[ARB_TAP][req_q_rd[ARB_TAP]];
         bank_req_wdata = req_q_wdata[ARB_TAP][req_q_rd[ARB_TAP]];
       end
       ARB_REM: begin
-        bank_req_valid = grant_valid && bank_req_ready;
+        bank_req_valid = grant_valid;
         bank_req_addr  = req_q_addr[ARB_REM][req_q_rd[ARB_REM]];
         bank_req_we    = req_q_we[ARB_REM][req_q_rd[ARB_REM]];
         bank_req_dirty = req_q_dirty[ARB_REM][req_q_rd[ARB_REM]];
         bank_req_wdata = req_q_wdata[ARB_REM][req_q_rd[ARB_REM]];
       end
       default: begin // ARB_L1
-        bank_req_valid = grant_valid && bank_req_ready;
+        bank_req_valid = grant_valid;
         bank_req_addr  = req_q_addr[ARB_L1][req_q_rd[ARB_L1]];
         bank_req_we    = req_q_we[ARB_L1][req_q_rd[ARB_L1]];
         bank_req_dirty = req_q_dirty[ARB_L1][req_q_rd[ARB_L1]];
@@ -238,12 +273,37 @@ module l2_ctrl
     .victim_valid (victim_valid)
   );
 
-  // ─── Route bank hit response to the right source ──────────────────────────
-  assign l1_resp_hit   = bank_resp_hit && grant_valid && (granted_src == ARB_L1);
-  assign l1_resp_data  = bank_resp_data;
-  assign rem_resp_hit  = bank_resp_hit && grant_valid && (granted_src == ARB_REM);
-  assign rem_resp_data = bank_resp_data;
-  assign rem_resp_dirty = bank_resp_dirty;
+  // ─── Source capture + response routing ───────────────────────────────────
+  // The source of the accepted request is captured here and delayed by the
+  // bank's response latency; the response is routed from that captured source,
+  // never from the live grant state.
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      for (int i = 0; i < LAT; i++) begin
+        rsp_src_d[i] <= ARB_L1;
+        rsp_v_d[i]   <= 1'b0;
+      end
+    end else begin
+      for (int i = LAT - 1; i > 0; i--) begin
+        rsp_src_d[i] <= rsp_src_d[i-1];
+        rsp_v_d[i]   <= rsp_v_d[i-1];
+      end
+      rsp_src_d[0] <= ARB_L1;
+      rsp_v_d[0]   <= 1'b0;
+      if (bank_accept) begin
+        rsp_src_d[0] <= granted_src;
+        rsp_v_d[0]   <= 1'b1;
+      end
+    end
+  end
+
+  assign l1_resp_valid  = rsp_v_d[LAT-1] && (rsp_src_d[LAT-1] == ARB_L1);
+  assign l1_resp_hit    = l1_resp_valid && bank_resp_hit;
+  assign l1_resp_data   = l1_resp_valid ? bank_resp_data : '0;
+  assign rem_resp_valid = rsp_v_d[LAT-1] && (rsp_src_d[LAT-1] == ARB_REM);
+  assign rem_resp_hit   = rem_resp_valid && bank_resp_hit;
+  assign rem_resp_data  = rem_resp_valid ? bank_resp_data : '0;
+  assign rem_resp_dirty = rem_resp_valid ? bank_resp_dirty : 1'b0;
 
   // ─── DTR — one outstanding transaction per bank (§3.7) ───────────────────
   always_ff @(posedge clk or negedge rst_n) begin
