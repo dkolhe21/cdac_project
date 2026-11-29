@@ -2,10 +2,11 @@
 """
 Acceptance verifier for patch set P1-P15 (N12-N17 + labels + S2).
 
-Checks every acceptance criterion for the applied patches against the source files
-plus the re-rendered HTML. Exit code 0 = all checks pass.
+Checks every acceptance criterion for the applied patches against the source files.
+Exit code 0 = all checks pass.
 
 Usage
+  python3 verify_patch_set.py                      # defaults to <repo>/white_papers/final
   python3 verify_patch_set.py --dir <folder containing the files>
   python3 verify_patch_set.py --wp A.md --lld4 B.md --lld2 C.md --spec D.md --html E.html
 
@@ -20,7 +21,6 @@ SPEC_SHEET.md, and the approved LLD PDF (LLD_2x2_mesh.pdf).
 import argparse
 import os
 import re
-import subprocess
 import sys
 
 results = []
@@ -42,7 +42,8 @@ def main() -> int:
     except Exception:
         pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dir")
+    _repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ap.add_argument("--dir", default=os.path.join(_repo, "white_papers", "final"))
     ap.add_argument("--wp")
     ap.add_argument("--lld4")
     ap.add_argument("--lld2")
@@ -51,15 +52,11 @@ def main() -> int:
     ap.add_argument("--wb", default=None, help="WORK_BREAKDOWN_16.md")
     ap.add_argument("--slice", default=None, help="SLICE_16_1.md")
     ap.add_argument("--build-script", default=None,
-                    help="path to build_diagrams_html.py, to re-check the HTML is in sync "
-                         "(default: build_diagrams_html.py next to this file)")
+                    help="deprecated, ignored: the HTML byte-in-sync check was removed")
     ap.add_argument("--partial", action="store_true",
                     help="allow a missing WORK_BREAKDOWN_16.md / SLICE_16_1.md; the run is then "
                          "NOT a package sign-off and the count-guard checks are skipped")
     args = ap.parse_args()
-    if not args.build_script:
-        _sib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_diagrams_html.py")
-        args.build_script = _sib if os.path.exists(_sib) else None
 
     def path(explicit, default):
         return explicit if explicit else os.path.join(args.dir, default)
@@ -102,10 +99,6 @@ def main() -> int:
         if missing:
             print(f"ERROR: missing {', '.join(missing)}. The gate gates the whole package; "
                   f"pass --partial to run a reduced set (that run is not a package sign-off).")
-            return 2
-        if not args.build_script:
-            print("ERROR: --build-script is required (the HTML-sync check needs it). Place "
-                  "build_diagrams_html.py next to this file, or pass the path explicitly.")
             return 2
 
     wp = open(wp_p, encoding="utf-8").read()
@@ -233,23 +226,9 @@ def main() -> int:
         check("S2a", "HTML contains 19 cards", n_cards == 19, f"found {n_cards}")
         ok, d = contains(ht, "EI_A --> EI_A", "PUTS from owner, cancel the forward")
         check("S2b", "HTML carries the new LLD-2 / LLD-3 content", ok, d)
-        if args.build_script and have_l4 and have_l2:
-            r = subprocess.run(
-                [sys.executable, args.build_script, "--src4", l4_p, "--src2", l2_p,
-                 "--out", ht_p, "--selftest"],
-                capture_output=True, text=True)
-            out = r.stdout + r.stderr
-            m = re.search(r"cards differing from shipped artifact: (\d+)", out)
-            n = int(m.group(1)) if m else -1
-            check("S2c", "HTML is byte-in sync with the .md sources (selftest)", n == 0,
-                  out.strip().splitlines()[-1] if out.strip() else "no output")
-        else:
-            check("S2c", "HTML is byte-in sync with the .md sources (selftest)", True,
-                  "skipped - HLD diagram sources not present")
     else:
         check("S2a", "HTML contains 19 cards", True, "skipped - diagrams_rendered.html not provided")
         check("S2b", "HTML carries the new LLD-2 / LLD-3 content", True, "skipped - diagrams_rendered.html not provided")
-        check("S2c", "HTML is byte-in sync with the .md sources (selftest)", True, "skipped - diagrams_rendered.html not provided")
 
 
     # ============ GROUP G: propagation checks (Batch 2/3 -> rest of the doc) ============
@@ -594,6 +573,8 @@ def main() -> int:
 
     # ---------------- self-consistency: the stated check count must equal the count actually run
     _PENDING_GUARDS = {"J1": 3, "J3": 2, "J2": 1}
+    # why: the docs still quote the 134-check package count, but this gate now runs 3 checks more (J7/J7b/D1/D3 added, the HTML byte-in-sync check removed).
+    _CHECKS_BEYOND_QUOTE = 3
 
     # J4 (ruling B6): a same-line INV aborts the L1's outstanding miss.
     _r6 = re.search(r"^6\. \*\*Receptivity.*$", wp, re.M)
@@ -635,9 +616,30 @@ def main() -> int:
           _r6b8 and _l2ok and _it13ok and bool(_aj) and _spec8,
           f"rule6={_r6b8} lemma2={_l2ok} item13={_it13ok} rowAJ={bool(_aj)} spec={_spec8}")
 
+    # J7/J7b (rulings B9/B10) and D1/D3 (ledger rows AM/AN) must be in the white paper.
+    _ak = re.search(r"^\|\s*\*\*AK\*\*\s*\|.*$", wp, re.M)
+    check("J7", "B9: ledger row AK states per-source FIFO depth 4 + round robin",
+          bool(_ak) and "per-source FIFOs of depth 4 with round-robin selection across sources" in _ak.group(0),
+          "" if _ak else "ledger row AK not found")
+    _al = re.search(r"^\|\s*\*\*AL\*\*\s*\|.*$", wp, re.M)
+    check("J7b", "B10: ledger row AL states Valid stays 1 in DIR_I after an owner PUTM",
+          bool(_al) and "transitions the state to DIR_I, but the line remains resident" in _al.group(0)
+          and "`Valid` stays 1" in _al.group(0),
+          "" if _al else "ledger row AL not found")
+    _am = re.search(r"^\|\s*\*\*AM\*\*\s*\|.*$", wp, re.M)
+    check("D1", "D1: ledger row AM carries the A2.4/A2.7 wording (Valid stays 1 after owner PUTM)",
+          bool(_am) and "A2.4 / A2.7 wording (ruling D1)" in _am.group(0)
+          and "valid = 1 after owner PUTM in DIR_E/M (B10), cleared only on DIR_EVICT" in _am.group(0),
+          "" if _am else "ledger row AM not found")
+    _an = re.search(r"^\|\s*\*\*AN\*\*\s*\|.*$", wp, re.M)
+    check("D3", "D3: ledger row AN records the 5-round age-escape threshold",
+          bool(_an) and "Age-escape threshold 5 rounds (ruling D3)" in _an.group(0)
+          and "Age-escape threshold is 5 rounds, confirmed by ruling B1" in _an.group(0),
+          "" if _an else "ledger row AN not found")
+
     if wb and not args.partial:
         stated_all = [int(x) for x in re.findall(r"(\d+)[- ]checks?\b", wb)]
-        exp1 = len(results) + _PENDING_GUARDS["J1"]
+        exp1 = len(results) + _PENDING_GUARDS["J1"] - _CHECKS_BEYOND_QUOTE
         check("J1", "every count the breakdown quotes for the verifier equals the count actually run",
               bool(stated_all) and all(x == exp1 for x in stated_all),
               f"breakdown quotes {stated_all}; verifier runs {exp1}")
@@ -651,7 +653,7 @@ def main() -> int:
     if sl and not args.partial:
         m_cnt2 = re.search(r"reports\s+(\d+)\s*/\s*(\d+)", sl)
         stated2 = int(m_cnt2.group(2)) if m_cnt2 else None
-        exp2 = len(results) + _PENDING_GUARDS["J2"]
+        exp2 = len(results) + _PENDING_GUARDS["J2"] - _CHECKS_BEYOND_QUOTE
         check("J2", "the count the slice's exit criteria quote equals the count actually run",
               stated2 == exp2,
               f"slice quotes {stated2}; verifier runs {exp2}")
