@@ -7,6 +7,14 @@
 // its response BANK_LATENCY cycles after the accept edge, and l2_ctrl delays the
 // captured source by the same amount (explicit response-valid path: the
 // l1_resp_valid / rem_resp_valid outputs).
+// COUPLING (risk R1): BANK_LATENCY must match the latency of the instantiated
+// bank (rtl/l2/l2_bank.sv presents its registered response one cycle after the
+// accept edge - the bank suite tb/directed/tb_l2_bank.py pins that contract).
+// A bank that is SLOWER than BANK_LATENCY answers early and carries the
+// PREVIOUS request's payload - the joint read-back J4 of
+// tb/directed/tb_l2_joint.py fails on that mismatch; a faster bank only delays
+// the answer.  The frozen bank port has no response valid, so a parameter is
+// the only mechanism available.
 // R3 alignment with dir_ctrl's frozen bank port (semantic mapping, the physical
 // adapter lives in the joint testbench because dir_ctrl has no ready and pulses
 // bank_req_valid for exactly one cycle):

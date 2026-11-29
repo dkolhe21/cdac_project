@@ -70,7 +70,9 @@ module tb_l2_joint import tile_pkg::*; (
     output logic                  dir_rxq_empty_o,
     // R3 adapter observability
     output logic                  adp_pending_o,
-    output logic                  adp_busy_o
+    output logic                  adp_busy_o,
+    output logic                  adp_overflow_o,
+    output logic                  adp_hit_o
 );
 
   // ---- dir_ctrl -----------------------------------------------------------
@@ -146,18 +148,36 @@ module tb_l2_joint import tile_pkg::*; (
   logic [LINE_BITS-1:0]      l2_victim_data;
 
   // ---- R3 adapter state ---------------------------------------------------
+  // The frozen R3 bank port of dir_ctrl has NO ready: the directory pulses
+  // bank_req_valid for exactly one cycle and pops one message per cycle, so
+  // two messages published in consecutive cycles produce two consecutive bank
+  // requests.  A ONE-deep holding register silently dropped the second one
+  // (gate finding F1) - a dropped dirty write-back is lost data.
+  //
+  // The adapter therefore queues the directory's requests (depth 8) and hands
+  // them to the REM FIFO of l2_ctrl one at a time.  The bank serializes the
+  // accesses anyway (one request in flight), so the one-at-a-time handover
+  // costs no throughput.  A request that does not fit raises the overflow
+  // flag: it is never dropped silently.
+  localparam int ADP_DEPTH = 8;
+  localparam int ADP_PTR_W = $$clog2(ADP_DEPTH);
+
   logic                      adp_req_valid;
   logic [ADDR_W-1:0]         adp_req_addr;
   logic                      adp_req_we;
   logic                      adp_req_dirty;
   logic [LINE_BITS-1:0]      adp_req_wdata;
-  logic                      adp_q_valid;
-  logic [ADDR_W-1:0]         adp_q_addr;
-  logic                      adp_q_we;
-  logic                      adp_q_dirty;
-  logic [LINE_BITS-1:0]      adp_q_wdata;
+  logic [ADDR_W-1:0]         adp_q_addr  [ADP_DEPTH];
+  logic                      adp_q_we    [ADP_DEPTH];
+  logic                      adp_q_dirty [ADP_DEPTH];
+  logic [LINE_BITS-1:0]      adp_q_wdata [ADP_DEPTH];
+  logic [ADP_PTR_W-1:0]      adp_q_wr;
+  logic [ADP_PTR_W-1:0]      adp_q_rd;
+  logic [ADP_PTR_W:0]        adp_q_cnt;
   logic                      adp_busy;
   logic                      adp_busy_read;
+  logic                      adp_overflow;
+  logic                      adp_hit;    // hit flag of the last bank response
 
   l2_ctrl u_l2 (
     .clk             (clk),
@@ -201,44 +221,49 @@ module tb_l2_joint import tile_pkg::*; (
   );
 
   // ---- R3 adapter ---------------------------------------------------------
-  // One directory request at a time: the latch holds the one-cycle
-  // bank_req_valid pulse until the REM FIFO takes it, and the response retires
-  // the transaction.  The directory issues at most one bank request per
-  // directory transaction, so a single holding slot is enough.
-  assign adp_req_valid = adp_q_valid;
-  assign adp_req_addr  = adp_q_addr;
-  assign adp_req_we    = adp_q_we;
-  assign adp_req_dirty = adp_q_dirty;
-  assign adp_req_wdata = adp_q_wdata;
+  // The head of the request queue goes to the REM FIFO of l2_ctrl; the answer
+  // of the request in flight comes back and retires it.
+  assign adp_req_valid = (adp_q_cnt != 0) && !adp_busy;
+  assign adp_req_addr  = adp_q_addr[adp_q_rd];
+  assign adp_req_we    = adp_q_we[adp_q_rd];
+  assign adp_req_dirty = adp_q_dirty[adp_q_rd];
+  assign adp_req_wdata = adp_q_wdata[adp_q_rd];
+
+  wire adp_push  = adp_req_valid && l2_rem_req_ready;    // head -> REM FIFO
+  wire adp_space = (adp_q_cnt < ADP_DEPTH) || adp_push;   // a slot is free
+  wire adp_take  = d_bank_req_valid && adp_space;        // latch the request
+  wire adp_oflow = d_bank_req_valid && !adp_space;       // no slot: flag it
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      adp_q_valid   <= 1'b0;
-      adp_q_addr    <= '0;
-      adp_q_we      <= 1'b0;
-      adp_q_dirty   <= 1'b0;
-      adp_q_wdata   <= '0;
+      adp_q_wr      <= '0;
+      adp_q_rd      <= '0;
+      adp_q_cnt     <= '0;
       adp_busy      <= 1'b0;
       adp_busy_read <= 1'b0;
+      adp_overflow  <= 1'b0;
+      adp_hit       <= 1'b0;
     end else begin
       // latch the directory's one-cycle bank request
-      if (d_bank_req_valid && !adp_q_valid) begin
-        adp_q_valid <= 1'b1;
-        adp_q_addr  <= d_bank_req_addr;
-        adp_q_we    <= d_bank_req_is_write;
-        adp_q_dirty <= d_bank_req_dirty;
-        adp_q_wdata <= d_bank_req_wdata;
+      if (adp_take) begin
+        adp_q_addr[adp_q_wr]  <= d_bank_req_addr;
+        adp_q_we[adp_q_wr]    <= d_bank_req_is_write;
+        adp_q_dirty[adp_q_wr] <= d_bank_req_dirty;
+        adp_q_wdata[adp_q_wr] <= d_bank_req_wdata;
+        adp_q_wr             <= adp_q_wr + 1'b1;
       end
-      // hand it to the REM FIFO of l2_ctrl
-      if (adp_q_valid && !adp_busy && l2_rem_req_ready) begin
-        adp_q_valid   <= 1'b0;
+      // hand the head to the REM FIFO of l2_ctrl
+      if (adp_push) begin
+        adp_q_rd      <= adp_q_rd + 1'b1;
         adp_busy      <= 1'b1;
-        adp_busy_read <= ~adp_q_we;
-      end
-      // the bank response retires the transaction
-      if (l2_rem_resp_valid && adp_busy) begin
+        adp_busy_read <= ~adp_q_we[adp_q_rd];
+      end else if (l2_rem_resp_valid && adp_busy) begin
+        // the bank response retires the transaction
         adp_busy <= 1'b0;
       end
+      adp_q_cnt <= adp_q_cnt + (adp_take ? 1'b1 : 1'b0) - (adp_push ? 1'b1 : 1'b0);
+      if (adp_oflow) adp_overflow <= 1'b1;
+      if (l2_rem_resp_valid) adp_hit <= l2_rem_resp_hit;
     end
   end
 
@@ -246,8 +271,10 @@ module tb_l2_joint import tile_pkg::*; (
   assign d_bank_rsp_valid = l2_rem_resp_valid && adp_busy && adp_busy_read;
   assign d_bank_rsp_rdata = l2_rem_resp_data;
 
-  assign adp_pending_o = adp_q_valid;
-  assign adp_busy_o    = adp_busy;
+  assign adp_pending_o  = (adp_q_cnt != 0);
+  assign adp_busy_o     = adp_busy;
+  assign adp_overflow_o = adp_overflow;
+  assign adp_hit_o      = adp_hit;
 
 endmodule
 endef

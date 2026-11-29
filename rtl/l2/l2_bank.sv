@@ -16,6 +16,8 @@
 //     a write that misses takes an invalid way, else it evicts the PLRU victim
 //   * victim_* reports the evicted line (victim_valid=1) or "no eviction" (=0);
 //     the victim registers are cleared by every request that evicts nothing
+//   * the victim registers are valid for EXACTLY ONE cycle: the next request
+//     that evicts nothing clears them (P2 must sample them in that cycle)
 //   * the L2 tag is non-contiguous: {addr[31:HOME_HI+1], addr[7:6]}
 //
 // Pending (later work orders): DIR_EVICT -> Valid=0, WRITE_BACK clearing dirty.
