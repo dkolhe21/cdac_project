@@ -146,7 +146,6 @@ package tile_pkg;
 
   // Bank arbiter service order (§12 item 9: "not fixed by this specification — R2")
   // ponytail: fixed priority, provisional; change to 0 for local-first if profiling shows starvation
-  localparam int BANK_ARB_TAP_FIRST = 1;  // 1 = tap>remote>L1 (default), 0 = L1>remote>tap
 
   // Age-escape threshold (ruling B1)
   localparam int AGE_THRESH  = 5;
@@ -182,7 +181,6 @@ package tile_pkg;
   // req:  valid, is_write, addr[ADDR_W-1:0], wdata[511:0], wstrb[63:0], source : bank_src_e
   // rsp:  valid, rdata[511:0], rstrb[63:0], rlast
   // status: dtr_busy    (one transaction per bank, N4/N5)
-  // Note: source_sel is the R2 arbiter input; priority lives in BANK_ARB_TAP_FIRST
 
   // ──────────────────────────────────────────────
   // Helpers
