@@ -5,13 +5,16 @@
 `ifndef DIR_CTRL_SV
 `define DIR_CTRL_SV
 
-module dir_ctrl import tile_pkg::*; (
+module dir_ctrl import tile_pkg::*; #(
+    parameter bit DMA_EN = 1'b0   // B4: gated, must remain 0 in 2x2 (N=2) builds
+) (
     input  logic        clk,
     input  logic        rst_n,
     input  logic [TILE_ID_W-1:0] tile_id,
     // L2 bank interface (R3 frozen)
     output logic        bank_req_valid,
     output logic        bank_req_is_write,
+    output logic        bank_req_dirty,
     output logic [ADDR_W-1:0]  bank_req_addr,
     output logic [LINE_BITS-1:0] bank_req_wdata,
     output logic [LINE_BITS/8-1:0] bank_req_wstrb,
@@ -38,11 +41,13 @@ module dir_ctrl import tile_pkg::*; (
     output logic [TILE_ID_W-1:0] rx_src_o,
     output logic        rx_oflow_o,
     output logic        tx_oflow_o,
-    output logic        dtr_busy
+    output logic        dtr_busy,
+    output logic        valid_o
 );
 
   // ── directory entry (§3.2: one entry for the scaffold) ────────────────────
   dir_state_t state;
+  logic valid;                // B10: entry allocated, independent of state
   logic [ADDR_W-1:0] dline;
   logic [TILE_ID_W-1:0] owner;
   logic [TILE_COUNT-1:0] sharers;
@@ -157,9 +162,11 @@ module dir_ctrl import tile_pkg::*; (
   logic [1:0] phase_d;
   logic data_sent_d, serving_d;
   logic pop;
+  logic valid_d;
 
   always_comb begin
     state_d      = state;
+    valid_d      = valid;
     dline_d      = dline;
     owner_d      = owner;
     sharers_d    = sharers;
@@ -179,6 +186,7 @@ module dir_ctrl import tile_pkg::*; (
 
     bank_req_valid    = 1'b0;
     bank_req_is_write = 1'b0;
+    bank_req_dirty    = 1'b0;
     bank_req_addr     = '0;
     bank_req_wdata    = '0;
     bank_req_wstrb    = '0;
@@ -208,6 +216,7 @@ module dir_ctrl import tile_pkg::*; (
         phase_d = 2'd1;
       end else if (phase == 2'd1 && bank_rsp_valid) begin
         send(MSG_DATA, req_tile, dline, bank_rsp_rdata, 1'b0, 1'b1);
+        valid_d      = 1'b1;              // B10: fill from memory allocates line
         phase_d      = 2'd2;
         data_sent_d  = 1'b1;
       end else if (phase == 2'd2 && !rxq_empty &&
@@ -270,10 +279,12 @@ module dir_ctrl import tile_pkg::*; (
           pop = 1'b1;
           bank_req_valid    = 1'b1;
           bank_req_is_write = 1'b1;
+          bank_req_dirty    = h_we;   // N3a: DATAFWD WE bit = dirty (owner held M)
           bank_req_addr     = dline;
           bank_req_wdata    = h_data;
           bank_req_wstrb    = {LINE_BITS/8{1'b1}};
           bank_req_source   = SRC_REMOTE;
+          valid_d           = 1'b1;              // B10: forward write allocates line
           if (!data_sent) begin
             send(MSG_DATA, req_tile, dline, h_data, 1'b0,
                  (pending_op == POP_GETM));
@@ -283,10 +294,12 @@ module dir_ctrl import tile_pkg::*; (
           pop = 1'b1;
           bank_req_valid    = 1'b1;
           bank_req_is_write = 1'b1;
+          bank_req_dirty    = 1'b1;  // N3a: PUTM always dirty
           bank_req_addr     = h_addr;
           bank_req_wdata    = h_data;
           bank_req_wstrb    = {LINE_BITS/8{1'b1}};
           bank_req_source   = SRC_REMOTE;
+          valid_d           = 1'b1;              // B10: PUTM write allocates line
           sharers_d = sharers & ~(1 << h_src);
           send(MSG_PUTACK, h_src, h_addr, '0, 1'b0, 1'b0);
           if (!data_sent) begin
@@ -339,10 +352,12 @@ module dir_ctrl import tile_pkg::*; (
             // not specified: a put for an untracked line still updates the bank
             bank_req_valid    = 1'b1;
             bank_req_is_write = 1'b1;
+            bank_req_dirty    = 1'b1;  // N3a: PUTM always dirty
             bank_req_addr     = h_addr;
             bank_req_wdata    = h_data;
             bank_req_wstrb    = {LINE_BITS/8{1'b1}};
             bank_req_source   = SRC_REMOTE;
+            valid_d           = 1'b1;              // B10: PUTM write allocates line
           end
           // PUTS / INVACK / UNBLOCK: stale, no state change
         end
@@ -405,8 +420,11 @@ module dir_ctrl import tile_pkg::*; (
           end else if (h_msg == MSG_PUTM) begin
             pop = 1'b1;
             if (h_src == owner) begin
+              // N3a + B10: owner silently upgraded E->M and evicted; PUTM writes
+              // payload into bank with dirty := 1 (N3a), valid stays 1 (B10), state -> DIR_I.
               bank_req_valid    = 1'b1;
               bank_req_is_write = 1'b1;
+              bank_req_dirty    = 1'b1;  // N3a: PUTM always dirty (owner held M via silent E->M)
               bank_req_addr     = h_addr;
               bank_req_wdata    = h_data;
               bank_req_wstrb    = {LINE_BITS/8{1'b1}};
@@ -415,6 +433,7 @@ module dir_ctrl import tile_pkg::*; (
               sharers_d = '0;
               send(MSG_PUTACK, h_src, h_addr, '0, 1'b0, 1'b0);
               state_d   = DIR_I;
+              // valid_d NOT cleared: line stays resident (B10). Valid := 0 only on DIR_EVICT.
             end
           end
           // INVACK / UNBLOCK: stale, no-op
@@ -449,6 +468,7 @@ module dir_ctrl import tile_pkg::*; (
             if (h_src == owner) begin
               bank_req_valid    = 1'b1;
               bank_req_is_write = 1'b1;
+              bank_req_dirty    = 1'b1;  // N3a: PUTM always dirty
               bank_req_addr     = h_addr;
               bank_req_wdata    = h_data;
               bank_req_wstrb    = {LINE_BITS/8{1'b1}};
@@ -457,6 +477,7 @@ module dir_ctrl import tile_pkg::*; (
               sharers_d = '0;
               send(MSG_PUTACK, h_src, h_addr, '0, 1'b0, 1'b0);
               state_d   = DIR_I;
+              // Valid stays 1: owner PUTM writes data INTO the bank (B10: line stays allocated)
             end
           end else if (h_msg == MSG_PUTS) begin
             pop = 1'b1;                       // stale sharer release
@@ -482,6 +503,7 @@ module dir_ctrl import tile_pkg::*; (
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       state      <= DIR_I;
+      valid      <= 1'b0;              // B10: valid independent of state
       dline      <= '0;
       owner      <= '0;
       sharers    <= '0;
@@ -507,6 +529,7 @@ module dir_ctrl import tile_pkg::*; (
     end else begin
       // ---- FSM ----
       state      <= state_d;
+      valid      <= valid_d;
       dline      <= dline_d;
       owner      <= owner_d;
       sharers    <= sharers_d;
@@ -682,9 +705,51 @@ module dir_ctrl import tile_pkg::*; (
   assign rxq_empty_o  = rxq_empty;
   assign rx_msg_o     = msg_type_t'(h_msg);
   assign rx_src_o     = h_src;
+  assign valid_o      = valid;
   assign dtr_busy    = (state != DIR_I);
 
   wire _unused_ok = &{1'b0, bank_rsp_rstrb, bank_rsp_rlast, h_we, h_excl, 1'b0};
+
+`ifndef SYNTHESIS
+  // ── Assertion A_VALID_NONEVICT ────────────────────────────────────────────
+  // B10: valid may only be cleared (1->0) on the DIR_EVICT eviction path.
+  // Any other transition that clears valid is a bug.
+  // Assertion ID: A_VALID_NONEVICT
+  logic valid_prev;
+  dir_state_t state_prev;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      valid_prev <= 1'b0;
+      state_prev <= DIR_I;
+    end else begin
+      valid_prev <= valid;
+      state_prev <= state;
+      if (valid_prev && !valid && state_prev != DIR_EVICT) begin
+        $error("[A_VALID_NONEVICT] valid cleared in state %0d (not DIR_EVICT) — B10 violation",
+               int'(state_prev));
+      end
+    end
+  end
+
+  // ── Assertion A_B4_NO_DMA_2X2 ─────────────────────────────────────────────
+  // B4: DMA path (DMA_EN / POP_DMA / MSG_DMA_WRITE) is 4x4-only and must be
+  // unreachable in 2x2 (N == 2) configurations.
+  // Assertion ID: A_B4_NO_DMA_2X2
+  logic dma_assert_fired;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      dma_assert_fired <= 1'b0;
+    end else begin
+      if (N == 2 && !dma_assert_fired &&
+          (DMA_EN || (pending_op == POP_DMA) ||
+           (!rxq_empty && msg_type_t'(h_msg) == MSG_DMA_WRITE))) begin
+        dma_assert_fired <= 1'b1;
+        $error("[A_B4_NO_DMA_2X2] DMA path (POP_DMA/DMA_EN) enabled in 2x2 config (N=%0d) — ruling B4 violation",
+               N);
+      end
+    end
+  end
+`endif
 
 endmodule
 `endif
