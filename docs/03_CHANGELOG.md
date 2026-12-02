@@ -10,7 +10,7 @@ All notable changes and implementation iterations for the Cache-Coherent Tiled M
 | Milestone | Target Date | Status |
 |---|---|---|
 | M0 — Spec package + gate 134/134 | Week 1 | ✅ Done (2026-11-04) |
-| M1 — l2_bank + l2_ctrl green | Week 2 | Pending |
+| M1 — l2_bank + l2_ctrl green | Week 2 | ✅ Done (2026-12-02) |
 | M2 — l1_mesi_ctrl + dir_ctrl co-landed | Week 3-4 | Pending |
 | M3 — nic + router + mem_tap green | Week 5 | Pending |
 | M4 — cpu_tile + mesh_top + fpga_top | Week 6 | Pending |
