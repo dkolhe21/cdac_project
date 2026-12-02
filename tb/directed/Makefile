@@ -37,4 +37,18 @@ VERILOG_SOURCES = \
     tb_l2_joint_direct.sv
 endif
 
+# ---- joint mem adapter suite (step 2.2b) ----
+ifeq ($(MODULE),tb_l2_joint_mem)
+TOPLEVEL  = tb_l2_joint_mem
+SIM_BUILD = sim_build_joint_mem
+VERILOG_SOURCES = \
+    ../../rtl/pkg/tile_pkg.sv \
+    ../../rtl/directory/dir_ctrl.sv \
+    ../../rtl/l2/l2_ctrl.sv \
+    ../../rtl/l2/l2_bank.sv \
+    ../../rtl/l2/l2_mem_adapter.sv \
+    ../../rtl/mem_tap/mem_tap.sv \
+    tb_l2_joint_mem.sv
+endif
+
 include $(shell cocotb-config --makefiles)/Makefile.sim
