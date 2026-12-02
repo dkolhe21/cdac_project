@@ -1,0 +1,678 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3960 2280" width="3960" height="2280" font-family="system-ui, -apple-system, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ab" markerUnits="userSpaceOnUse" viewBox="0 0 12 9" refX="12" refY="4.5" markerWidth="12" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L12,4.5 L0,9 L3,4.5 z" fill="#1e293b"/></marker>
+    <marker id="ar" markerUnits="userSpaceOnUse" viewBox="0 0 12 9" refX="12" refY="4.5" markerWidth="12" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L12,4.5 L0,9 L3,4.5 z" fill="#0b6fa4"/></marker>
+    <marker id="ag" markerUnits="userSpaceOnUse" viewBox="0 0 12 9" refX="12" refY="4.5" markerWidth="12" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L12,4.5 L0,9 L3,4.5 z" fill="#64748b"/></marker>
+    <marker id="as" markerUnits="userSpaceOnUse" viewBox="0 0 12 9" refX="12" refY="4.5" markerWidth="12" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L12,4.5 L0,9 L3,4.5 z" fill="#dc2626"/></marker>
+    <marker id="agn" markerUnits="userSpaceOnUse" viewBox="0 0 12 9" refX="12" refY="4.5" markerWidth="12" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L12,4.5 L0,9 L3,4.5 z" fill="#15803d"/></marker>
+  </defs>
+  <rect width="3960" height="2280" fill="#ffffff"/>
+
+<text x="30" y="34" font-size="20" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Tile 0 Micro-architecture — Cache-Coherent 2×2 Mesh Multicore (T0 = (X=0, Y=0))</text>
+<text x="30" y="58" font-size="13" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TILE_ID[1]=X, TILE_ID[0]=Y | Global: clk, rst_n, TILE_ID[1:0] (static) | Active ports: N → T1(0,1), E → T2(1,0); S, W tied off | 64-bit flits, 512-bit intra-tile lines | RTL: rtl-build @ 60f42aa</text>
+<rect x="265" y="415" width="765" height="740" fill="none" stroke="#475569" stroke-width="2.2" stroke-dasharray="10 6"/>
+<rect x="267" y="1109" width="761" height="44" fill="#f8fafc" stroke="none"/>
+<text x="277" y="1127" font-size="13.5" fill="#334155" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">L1 CACHE (private, write-back / write-allocate)</text>
+<text x="277" y="1144" font-size="10.8" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Spec: 4×4×64B = 1 KB | tree-PLRU 3b/set || RTL: 1-line + vic_* scaffold (4×4 in P3.1)</text>
+<g><rect x="862" y="1120" width="158" height="22" rx="11" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="941.0" y="1135" font-size="10.5" fill="#166534" text-anchor="middle" font-weight="bold">RTL: FROZEN (Scaffold)</text></g>
+<rect x="1165" y="415" width="270" height="740" fill="#f8fafc" stroke="#64748b" stroke-width="2.2" stroke-dasharray="8 5"/>
+<rect x="1167" y="1109" width="266" height="44" fill="#f8fafc" stroke="none"/>
+<text x="1177" y="1127" font-size="13.5" fill="#334155" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">INTRA-TILE MUX</text>
+<text x="1177" y="1144" font-size="10.8" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">local↔Dir | rem↔NIC</text>
+<g><rect x="1301" y="1120" width="110" height="22" rx="11" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="1356.0" y="1135" font-size="10.5" fill="#92400e" text-anchor="middle" font-weight="bold">PLANNED (P2.3)</text></g>
+<rect x="1595" y="415" width="1125" height="740" fill="none" stroke="#475569" stroke-width="2.2" stroke-dasharray="10 6"/>
+<rect x="1597" y="1109" width="1121" height="44" fill="#f8fafc" stroke="none"/>
+<text x="1607" y="1127" font-size="13.5" fill="#334155" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">HOME SLICE: DIRECTORY + L2 CONTROLLER + L2 BANK</text>
+<text x="1607" y="1144" font-size="10.8" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">1 txn/bank (DTR) | B7 per-VC RX | R3 adapter: dir ↔ l2_ctrl</text>
+<g><rect x="2315" y="1120" width="158" height="22" rx="11" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="2394.0" y="1135" font-size="10.5" fill="#1e40af" text-anchor="middle" font-weight="bold">RTL: Dir+L2Ctrl+L2Bank</text></g>
+<rect x="2830" y="415" width="310" height="740" fill="#f8fafc" stroke="#64748b" stroke-width="2.2" stroke-dasharray="8 5"/>
+<rect x="2832" y="1109" width="306" height="44" fill="#f8fafc" stroke="none"/>
+<text x="2842" y="1127" font-size="13.5" fill="#334155" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">NIC (Packetise / Decode)</text>
+<text x="2842" y="1144" font-size="10.8" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 flits/VC | folded in L1/Dir until P4.1</text>
+<g><rect x="3020" y="1120" width="110" height="22" rx="11" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="3075.0" y="1135" font-size="10.5" fill="#92400e" text-anchor="middle" font-weight="bold">PLANNED (P4.1)</text></g>
+<rect x="3235" y="415" width="385" height="740" fill="#f8fafc" stroke="#64748b" stroke-width="2.2" stroke-dasharray="8 5"/>
+<rect x="3237" y="1109" width="381" height="44" fill="#f8fafc" stroke="none"/>
+<text x="3247" y="1127" font-size="13.5" fill="#334155" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">5-PORT XY ROUTER</text>
+<text x="3247" y="1144" font-size="10.8" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RC→VA→SA→ST | 4 VCs × 4 flits</text>
+<g><rect x="3500" y="1120" width="110" height="22" rx="11" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="3555.0" y="1135" font-size="10.5" fill="#92400e" text-anchor="middle" font-weight="bold">PLANNED (P4.2)</text></g>
+<rect x="25" y="575" width="145" height="260" fill="#eff6ff" stroke="#2563eb" stroke-width="2.8"/>
+<text x="97.5" y="597" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CORE</text>
+<text x="97.5" y="617.0" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(Stimulus /</text>
+<text x="97.5" y="632.9" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Testbench /</text>
+<text x="97.5" y="648.8" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">JTAG Bridge)</text>
+<text x="97.5" y="680.6" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">load / store / flush</text>
+<text x="97.5" y="696.5" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">no fence / atomic</text>
+<text x="97.5" y="712.4" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">1 outstanding miss</text>
+<text x="97.5" y="744.2" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">core RTL out of scope</text>
+<g><rect x="42" y="807" width="110" height="22" rx="11" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="97.0" y="822" font-size="10.5" fill="#1e40af" text-anchor="middle" font-weight="bold">EXT STIMULUS</text></g>
+<polyline points="58,575 58,145 305,145" fill="none" stroke="#0b6fa4" stroke-width="2.3" marker-end="url(#ar)"/>
+<text x="66" y="121" font-size="11.4" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">core_req_valid, core_req_is_write,</text>
+<text x="66" y="136" font-size="11.4" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">core_evict_valid  (LLD: req_type[1:0])</text>
+<polyline points="305,225 120,225 120,575" fill="none" stroke="#0b6fa4" stroke-width="2.3" marker-end="url(#ar)"/>
+<text x="128" y="201" font-size="11.4" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">core_rsp_valid</text>
+<text x="128" y="216" font-size="11.4" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(LLD: req_ready, rsp_hit, rsp_ack)</text>
+<polyline points="170,620 290,620" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="177" y="610" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">req_addr[31:0]</text>
+<polyline points="170,675 290,675" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="177" y="665" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">req_wdata[511:0]*</text>
+<text x="177" y="690" font-size="10.2" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(LLD: [63:0])</text>
+<polyline points="225,765 170,765" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<rect x="290" y="505" width="75" height="315" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<polyline points="327,483 327,505" fill="none" stroke="#1e293b" stroke-width="2"/>
+<text x="327" y="478" font-size="11.5" fill="#0b6fa4" text-anchor="middle" font-weight="normal" font-style="italic" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CLK</text>
+<polyline points="316,505 327,516 338,505" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="327" y="540" font-size="13.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">REQ</text>
+<text x="327" y="556" font-size="13.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">REG</text>
+<text x="327" y="625" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">1 miss</text>
+<text x="327" y="640" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">buffer</text>
+<text x="327" y="655" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RTL:</text>
+<text x="327" y="670" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">addr_q,</text>
+<text x="327" y="685" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">wdata_q,</text>
+<text x="327" y="700" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">vic_*</text>
+<text x="327" y="807" font-size="12" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">EN</text>
+<rect x="480" y="500" width="195" height="145" fill="#fffbeb" stroke="#d97706" stroke-width="2.5"/>
+<polyline points="497,500 508,511 519,500" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="523" y="511" font-size="10.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" font-style="italic" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CLK</text>
+<text x="577.5" y="530" font-size="13.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TAG ARRAY</text>
+<text x="577.5" y="550.0" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 sets × 4 ways</text>
+<text x="577.5" y="565.9" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tag addr[31:8] (24 b)</text>
+<text x="577.5" y="581.8" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">+ MESI (2 b)</text>
+<text x="577.5" y="597.7" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RTL: 1-slot state/addr_q</text>
+<rect x="715" y="500" width="110" height="145" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="770" y="536" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TAG</text>
+<text x="770" y="554" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">COMPARE</text>
+<text x="770" y="572" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">×4 ways</text>
+<text x="770" y="590" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">→ hit, way</text>
+<rect x="715" y="780" width="110" height="75" fill="#f8fafc" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 4"/>
+<text x="770.0" y="802" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tree-PLRU</text>
+<text x="770.0" y="822.0" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">3 b / set</text>
+<text x="770.0" y="837.2" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(Phase 3.1)</text>
+<rect x="480" y="695" width="195" height="195" fill="#fffbeb" stroke="#d97706" stroke-width="2.5"/>
+<polyline points="497,695 508,706 519,695" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="523" y="706" font-size="10.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" font-style="italic" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CLK</text>
+<text x="577.5" y="725" font-size="13.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DATA ARRAY</text>
+<text x="577.5" y="745.0" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">1 KB = 16 × 64 B</text>
+<text x="577.5" y="760.9" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">512-bit line</text>
+<text x="577.5" y="776.8" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RTL: 1-slot data_q</text>
+<text x="577.5" y="792.7" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(4×4 in Phase 3.1)</text>
+<text x="535" y="880" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">WD</text>
+<text x="668" y="760" font-size="11.5" fill="#1e293b" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RD</text>
+<polygon points="870,665 920,683.2 920,776.8 870,795" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="888" y="685.2" font-size="12" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">w0</text>
+<text x="888" y="717.8" font-size="12" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">w1</text>
+<text x="888" y="750.2" font-size="12" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">w2</text>
+<text x="888" y="782.8" font-size="12" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">w3</text>
+<text x="895" y="653" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">way mux</text>
+<rect x="945" y="695" width="72" height="70" fill="#f8fafc" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 4"/>
+<text x="981.0" y="717" font-size="12" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">word</text>
+<text x="981.0" y="737.0" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">select</text>
+<text x="981.0" y="752.2" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(LLD)</text>
+<polygon points="395,920 443,935.12 443,1012.88 395,1028" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="413" y="951.0" font-size="12" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">0</text>
+<text x="413" y="1005.0" font-size="12" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">1</text>
+<text x="373" y="940" font-size="10.5" fill="#1e293b" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">store</text>
+<text x="356" y="992" font-size="10.5" fill="#1e293b" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">fill[511:0]</text>
+<polyline points="365,525 480,525" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="373" y="517" font-size="10.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">set [7:6]</text>
+<circle cx="440" cy="525" r="4" fill="#1e293b"/>
+<polyline points="440,525 440,480 740,480 740,500" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="448" y="471" font-size="10.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">addr[31:8] tag</text>
+<circle cx="740" cy="480" r="4" fill="#1e293b"/>
+<polyline points="675,570 715,570" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<polyline points="675,730 870,730" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<polyline points="920,730 945,730" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<polyline points="981,765 981,1080 225,1080 225,765" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="276" y="1071" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">core_rsp_rdata[511:0] / LLD [63:0] → core</text>
+<polyline points="365,790 380,790 380,946 395,946" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<polyline points="443,974 535,974 535,890" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<polyline points="1185,1004 1152,1004 1152,1046 366,1046 366,1000 395,1000" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="650" y="1037" font-size="10.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">L1 fill DATA[511:0] ← RX ROUTE</text>
+<circle cx="932" cy="730" r="4" fill="#1e293b"/>
+<polyline points="932,730 932,875 1078,875 1078,650 1185,650" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="990" y="840" font-size="9.6" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">evict/</text>
+<text x="990" y="852" font-size="9.6" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">datafwd</text>
+<text x="990" y="864" font-size="9.6" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[511:0]</text>
+<polyline points="740,480 1185,480" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<circle cx="1134" cy="480" r="4" fill="#1e293b"/>
+<polyline points="1134,480 1134,622 1185,622" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="1092" y="456.0" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">miss / evict</text>
+<text x="1092" y="468.5" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">addr[31:0]</text>
+<rect x="305" y="90" width="660" height="260" rx="20" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="3.2"/>
+<text x="323" y="119" font-size="17" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">L1 MESI CONTROLLER (l1_mesi_ctrl.sv)</text>
+<g><rect x="825" y="100" width="128" height="22" rx="11" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="889.0" y="115" font-size="10.5" fill="#166534" text-anchor="middle" font-weight="bold">RTL: FROZEN (md5)</text></g>
+<text x="635.0" y="148" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">9 states: 4 stable (M, E, S, I)  |  5 transient (IS_D, IM_D, SM_D, EI_A, MI_A)</text>
+<text x="635.0" y="165" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Priority: core_evict &gt; RX dispatch (Premise R) &gt; core_req | TX FIFO4 + 9-flit ser/deser</text>
+<text x="635.0" y="182" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">B2 conflict evict: release victim first (PUTM/PUTS on VC0); E/M wait PUTACK, S no wait</text>
+<text x="635.0" y="199" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">B6 same-line INV aborts miss: clear data_q, pulse abort_o, send INVACK (VC2) immediately</text>
+<text x="635.0" y="216" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Silent E→M on store hit | No proactive evict while miss open (Rule 10) | noc_req_*/noc_rsp_*</text>
+<g><rect x="450" y="317" width="370" height="22" rx="11" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/><text x="635.0" y="332" font-size="10.5" fill="#991b1b" text-anchor="middle" font-weight="bold">R3 bank_req_* TIED OFF = 0 (all L1 data via directory DATA)</text></g>
+<polyline points="327,350 327,430 278,430 278,807 290,807" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="282" y="372" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">ReqRegEn</text>
+<polyline points="419,350 419,920" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="424" y="372" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">FillSel</text>
+<polyline points="525,350 525,500" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="530" y="372" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TagWE, MesiNext</text>
+<polyline points="645,350 645,695" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="650" y="372" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DataWE</text>
+<polyline points="770,500 770,350" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="765" y="396" font-size="11" fill="#0b6fa4" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">hit, way, mesi</text>
+<polyline points="845,350 845,815 825,815" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="850" y="372" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">PlruUpd</text>
+<polyline points="905,350 905,675" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="910" y="372" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">WaySel</text>
+<polyline points="981,350 981,695" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="986" y="396" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">WordSel</text>
+<polyline points="965,255 1106,255 1106,595 1185,595" fill="none" stroke="#0b6fa4" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="972" y="246" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">miss_valid/type, evict_valid/type</text>
+<polyline points="1185,915 1048,915 1048,300 965,300" fill="none" stroke="#0b6fa4" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="972" y="290" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">snoop_valid/type/addr/src</text>
+<rect x="1185" y="445" width="230" height="82" fill="#ecfdf5" stroke="#15803d" stroke-width="2.5"/>
+<text x="1300.0" y="467" font-size="13" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">ADDRESS DECODER</text>
+<text x="1300.0" y="487.0" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">home = addr[12:11]</text>
+<text x="1300.0" y="502.9" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">home == TILE_ID ?</text>
+<polyline points="1300,350 1300,445" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="1294" y="368" font-size="11.2" fill="#1e293b" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TILE_ID[1:0] (static)</text>
+<rect x="1185" y="575" width="230" height="165" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="1300.0" y="597" font-size="13" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TX MERGE + SELECT</text>
+<text x="1300.0" y="617.0" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">REQ / EVICT / RESP merge</text>
+<text x="1300.0" y="632.9" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">local home: → dir_req</text>
+<text x="1300.0" y="648.8" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  (no NIC, no NoC — R1)</text>
+<text x="1300.0" y="664.7" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">remote home: → tx_msg → NIC</text>
+<polyline points="1300,527 1300,575" fill="none" stroke="#0b6fa4" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1308" y="555" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">sel_local / sel_remote</text>
+<rect x="1185" y="795" width="188" height="230" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="1279.0" y="817" font-size="13" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RX ROUTE</text>
+<text x="1279.0" y="837.0" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">by message type:</text>
+<text x="1279.0" y="851.9" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DATA → L1 fill</text>
+<text x="1279.0" y="866.8" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">INV / FWD / PUTACK</text>
+<text x="1279.0" y="881.7" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  → L1 snoop</text>
+<text x="1279.0" y="896.6" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">GET*/PUT*/UNBLOCK/</text>
+<text x="1279.0" y="911.5" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  INVACK/DATAFWD → Dir</text>
+<polyline points="1220,740 1220,795" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="1227" y="772" font-size="11" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">local rsp</text>
+<polyline points="1415,600 1620,600" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="1515" y="590" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dir_req</text>
+<polyline points="1620,768 1458,768 1458,695 1415,695" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="1450" y="686" font-size="11" fill="#1e293b" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dir_rsp</text>
+<circle cx="1373" cy="965" r="4" fill="#1e293b"/>
+<polyline points="1373,965 1520,965 1520,650 1620,650" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="1528" y="886" font-size="10.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">rem req</text>
+<text x="1528" y="898" font-size="10.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">/ ack</text>
+<polyline points="1400,740 1400,766 1423,766 1423,1182 2792,1182 2792,485 2843,485" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="1620" y="1175" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TX remote: tx_msg[3:0], tx_dst[1:0], tx_addr[31:0], tx_data[511:0]  (MUX → NIC)</text>
+<polyline points="2843,940 2812,940 2812,1214 1290,1214 1290,1025" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="1620" y="1207" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RX remote: rx_msg[3:0], rx_src[1:0], rx_addr[31:0], rx_data[511:0]  (NIC → MUX)</text>
+<rect x="1500" y="90" width="645" height="260" rx="20" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="3.2"/>
+<text x="1518" y="119" font-size="17" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DIRECTORY CONTROLLER (dir_ctrl.sv)</text>
+<g><rect x="2005" y="100" width="128" height="22" rx="11" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="2069.0" y="115" font-size="10.5" fill="#166534" text-anchor="middle" font-weight="bold">RTL: FROZEN (md5)</text></g>
+<text x="1822.5" y="148" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">8-state FSM: I, S, E, M + MEM_WAIT, FWD_WAIT, INV_WAIT, EVICT (EVICT unreachable: OI-7)</text>
+<text x="1822.5" y="165" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">B7.1 Per-VC RX mailboxes (4×4) popped RESP &gt; INV &gt; FWD &gt; REQ | TX FIFO4 + 9-flit ser/deser</text>
+<text x="1822.5" y="182" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Single-exit rule: transients exit on UNBLOCK (EVICT → MEM_WAIT) | INVACK = idempotent bit-clear</text>
+<text x="1822.5" y="199" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">B10 Valid bit independent of state (cleared ONLY on DIR_EVICT) | A_VALID_NONEVICT + A_B4_NO_DMA_2X2</text>
+<text x="1822.5" y="216" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">R3 bank port: bank_req_valid (1-cyc pulse, no ready), bank_req_dirty (N3a) | DMA_EN=0 in 2×2 (B4)</text>
+<rect x="2175" y="90" width="440" height="260" rx="20" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="3.2"/>
+<text x="2193" y="119" font-size="14.8" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">L2 CONTROLLER (l2_ctrl.sv)</text>
+<g><rect x="2481" y="100" width="122" height="22" rx="11" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="2542.0" y="115" font-size="10.5" fill="#1e40af" text-anchor="middle" font-weight="bold">RTL: IMPLEMENTED</text></g>
+<text x="2395.0" y="148" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">B9 Arbitration: 3 per-source FIFO4</text>
+<text x="2395.0" y="165" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  ARB_L1 (0), ARB_REM (1), ARB_TAP (2)</text>
+<text x="2395.0" y="182" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  Round-Robin (rr_ptr) → single u_bank port</text>
+<text x="2395.0" y="199" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Source capture at bank_accept (valid &amp;&amp; ready)</text>
+<text x="2395.0" y="216" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">BANK_LATENCY (1) shift reg → l1/rem_resp_valid</text>
+<text x="2395.0" y="233" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DTR regs (dtr_busy, pending_op, addr) + victim_*</text>
+<text x="2395.0" y="250" font-size="11.8" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">No tap_resp_* port | bank_resp_tag unused</text>
+<rect x="1620" y="440" width="180" height="240" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="1710" y="462" font-size="13" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RX QUEUES (dir_ctrl)</text>
+<text x="1710" y="480" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 VCs × depth 4 (B7.1)</text>
+<rect x="1632" y="492" width="156" height="28" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="1.6"/>
+<text x="1710" y="511" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC2 RESP (prio 1)</text>
+<rect x="1632" y="528" width="156" height="28" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="1.6"/>
+<text x="1710" y="547" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC3 INV  (prio 2)</text>
+<rect x="1632" y="564" width="156" height="28" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="1.6"/>
+<text x="1710" y="583" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC1 FWD  (prio 3)</text>
+<rect x="1632" y="600" width="156" height="28" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="1.6"/>
+<text x="1710" y="619" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC0 REQ  (prio 4)</text>
+<text x="1710" y="658" font-size="10.5" fill="#0b6fa4" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">pop: RESP &gt; INV &gt; FWD &gt; REQ</text>
+<rect x="1620" y="740" width="180" height="240" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="1710.0" y="762" font-size="13" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RESPONSE GEN</text>
+<text x="1710.0" y="782.0" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dir_rsp / fwd / inv</text>
+<text x="1710.0" y="797.5" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">msg[3:0] (TX FIFO4)</text>
+<text x="1710.0" y="813.0" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dst ← req / owner /</text>
+<text x="1710.0" y="828.5" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  low_tile(inv_mask)</text>
+<text x="1710.0" y="844.0" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">addr[31:0]</text>
+<text x="1710.0" y="859.5" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">data[511:0]</text>
+<text x="1710.0" y="875.0" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">WE = dirty (N3b)</text>
+<text x="1710.0" y="890.5" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">EXCL = sole-copy</text>
+<rect x="1895" y="440" width="195" height="240" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<polyline points="1992,418 1992,440" fill="none" stroke="#1e293b" stroke-width="2"/>
+<text x="1992" y="413" font-size="11.5" fill="#0b6fa4" text-anchor="middle" font-weight="normal" font-style="italic" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CLK</text>
+<polyline points="1981,440 1992,451 2003,440" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="1992" y="468" font-size="13" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DIR + DTR REGS</text>
+<text x="1992" y="492" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">state[2:0], valid (B10)</text>
+<text x="1992" y="508" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">owner[1:0], sharers[3:0]</text>
+<text x="1992" y="524" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">pending_op[2:0], req_tile</text>
+<text x="1992" y="540" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">phase[1:0], inv_mask</text>
+<text x="1992" y="556" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dtr_busy (state != DIR_I)</text>
+<text x="1992" y="572" font-size="11.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">evict_sub (OI-7 unused)</text>
+<text x="1992" y="668" font-size="10.5" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">EN (single-entry scaffold)</text>
+<polyline points="1800,560 1895,560" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="1824" y="550" font-size="10.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">h_msg</text>
+<rect x="1895" y="740" width="195" height="240" fill="#f8fafc" stroke="#64748b" stroke-width="2.5" stroke-dasharray="7 4"/>
+<polyline points="1912,740 1923,751 1934,740" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="1938" y="751" font-size="10.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" font-style="italic" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CLK</text>
+<text x="1992.5" y="770" font-size="13" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DIRECTORY ARRAY</text>
+<text x="1992.5" y="790.0" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">32 entries × 32 b</text>
+<text x="1992.5" y="805.2" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[9]V | [8:5]sharers[4]</text>
+<text x="1992.5" y="820.4" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[4:3]owner[2] | [2:0]state</text>
+<text x="1992.5" y="835.6" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(10 b used, 22 b pad)</text>
+<text x="1992.5" y="850.8" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">idx = {addr[10:8], way}</text>
+<text x="1992.5" y="881.2" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RTL: 1 entry in dir_ctrl</text>
+<text x="1992.5" y="896.4" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(32-entry in Phase 3.2)</text>
+<polyline points="1992,680 1992,740" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="1998" y="715" font-size="10.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">idx / wdata</text>
+<polyline points="1895,855 1800,855" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="1824" y="845" font-size="10.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">entry</text>
+<rect x="2175" y="440" width="220" height="540" fill="#f8fafc" stroke="#0b6fa4" stroke-width="2.2" stroke-dasharray="6 3"/>
+<text x="2285" y="460" font-size="12.5" fill="#0b6fa4" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">l2_ctrl.sv (B9)</text>
+<rect x="2184" y="478" width="202" height="66" fill="#e0f2fe" stroke="#0b6fa4" stroke-width="1.8"/>
+<text x="2285.0" y="500" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">R3 ADAPTER</text>
+<text x="2285.0" y="520.0" font-size="9.3" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tb_l2_joint: latch 1-cyc pulse</text>
+<text x="2285.0" y="532.8" font-size="9.3" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dir_ctrl.bank_req → rem_req</text>
+<rect x="2184" y="560" width="202" height="195" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="2285.0" y="582" font-size="12.2" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">BANK ARBITER (B9)</text>
+<text x="2285.0" y="602.0" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">3 per-source FIFO4:</text>
+<text x="2285.0" y="615.1" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• ARB_L1  (l1_req_*)</text>
+<text x="2285.0" y="628.2" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• ARB_REM (rem_req_*)</text>
+<text x="2285.0" y="641.3" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• ARB_TAP (tap_req_*)</text>
+<text x="2285.0" y="654.4" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Round-Robin (rr_ptr)</text>
+<text x="2285.0" y="667.5" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">→ 1 serialized port</text>
+<rect x="2184" y="775" width="202" height="190" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="2285.0" y="797" font-size="12.2" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RSP ROUTE + DTR</text>
+<text x="2285.0" y="817.0" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">BANK_LATENCY (1) pipe</text>
+<text x="2285.0" y="830.1" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">rsp_src_d @ bank_accept</text>
+<text x="2285.0" y="843.2" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">→ l1 / rem_resp_valid</text>
+<text x="2285.0" y="856.3" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DTR: dtr_busy, op, addr</text>
+<text x="2285.0" y="869.4" font-size="9.5" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">victim_* → dir_ctrl</text>
+<polyline points="2090,511 2184,511" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="2137" y="501" font-size="10.2" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">bank_req</text>
+<polyline points="2285,544 2285,560" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<rect x="2445" y="430" width="250" height="585" fill="#fefce8" stroke="#15803d" stroke-width="2.6"/>
+<text x="2570" y="452" font-size="13.5" fill="#166534" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">L2 BANK (l2_bank.sv)</text>
+<g><rect x="2495" y="460" width="150" height="22" rx="11" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="2570.0" y="475" font-size="10.5" fill="#166534" text-anchor="middle" font-weight="bold">IMPLEMENTED (45fa59b)</text></g>
+<rect x="2460" y="492" width="220" height="92" fill="#fffbeb" stroke="#d97706" stroke-width="2.5"/>
+<polyline points="2477,492 2488,503 2499,492" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="2503" y="503" font-size="10.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" font-style="italic" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CLK</text>
+<text x="2570.0" y="522" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TAG ARRAY</text>
+<text x="2570.0" y="542.0" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">8 sets × 4 ways × 23 b</text>
+<text x="2570.0" y="557.2" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">{valid, addr[31:13],</text>
+<text x="2570.0" y="572.4" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"> addr[7:6], dirty}</text>
+<rect x="2460" y="608" width="108" height="76" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="2514.0" y="630" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TAG CMP</text>
+<text x="2514.0" y="650.0" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">×4 ways</text>
+<text x="2514.0" y="664.9" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">→ hit, way</text>
+<rect x="2576" y="608" width="104" height="76" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="2628.0" y="630" font-size="11.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tree-PLRU</text>
+<text x="2628.0" y="650.0" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">3 b / set</text>
+<text x="2628.0" y="664.9" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">plru[8]</text>
+<rect x="2460" y="706" width="220" height="148" fill="#fffbeb" stroke="#d97706" stroke-width="2.5"/>
+<polyline points="2477,706 2488,717 2499,706" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="2503" y="717" font-size="10.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" font-style="italic" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CLK</text>
+<text x="2570.0" y="736" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DATA ARRAY</text>
+<text x="2570.0" y="756.0" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">2 KB = 32 × 64 B</text>
+<text x="2570.0" y="771.2" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">512-bit line | 1-cyc rsp</text>
+<text x="2570.0" y="786.4" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">req_ready = !busy</text>
+<text x="2570.0" y="801.6" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">req_dirty auth (N3a)</text>
+<rect x="2460" y="875" width="220" height="82" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="2570.0" y="897" font-size="12" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VICTIM REGS</text>
+<text x="2570.0" y="917.0" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">victim_valid, dirty,</text>
+<text x="2570.0" y="931.9" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tag[20:0], data[511:0]</text>
+<text x="2452" y="995" font-size="9.2" fill="#dc2626" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">P2.1: DIR_EVICT Valid→0, WB dirty→0</text>
+<polyline points="2386,610 2460,610" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="2420" y="601" font-size="9.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">req_addr</text>
+<polyline points="2386,665 2460,665" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="2420" y="656" font-size="9.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">we, dirty</text>
+<polyline points="2386,725 2460,725" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="2420" y="716" font-size="9.8" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">wdata</text>
+<polyline points="2514,584 2514,608" fill="none" stroke="#1e293b" stroke-width="2.0" marker-end="url(#ab)"/>
+<polyline points="2568,646 2576,646" fill="none" stroke="#1e293b" stroke-width="2.0" marker-end="url(#ab)"/>
+<polyline points="2460,815 2386,815" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="2420" y="806" font-size="10.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">rsp</text>
+<polyline points="2460,915 2386,915" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="2420" y="906" font-size="10.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">vic</text>
+<polyline points="2285,965 2285,1052 1710,1052 1710,980" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="1760" y="1043" font-size="11" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">rem_resp_data[511:0] → bank_rsp_rdata → DATA / DATAFWD</text>
+<polyline points="1575,350 1575,765 1620,765" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="1580" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RspSel, msg</text>
+<polyline points="1665,350 1665,440" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="1670" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">PopSel</text>
+<polyline points="1745,440 1745,350" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="1750" y="396" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">h_msg, h_src</text>
+<polyline points="1895,905 1860,905 1860,350" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="1854" y="366" font-size="9.6" fill="#0b6fa4" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">state, owner,</text>
+<text x="1854" y="378" font-size="9.6" fill="#0b6fa4" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">sharers</text>
+<polyline points="1935,350 1935,440" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="1940" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DtrWE</text>
+<polyline points="1975,350 1975,398 1880,398 1880,775 1895,775" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="1980" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DirWE, Next</text>
+<polyline points="2320,350 2320,440" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="2325" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">rr_ptr, accept</text>
+<polyline points="2495,350 2495,430" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="2500" y="372" font-size="10.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">u_bank req_v/we</text>
+<polyline points="2590,430 2590,350" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="2595" y="396" font-size="10.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">req_ready, hit</text>
+<polyline points="2175,200 2145,200" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<text x="2160" y="190" font-size="10.2" fill="#0b6fa4" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DTR</text>
+<polyline points="2115,350 2115,400 2738,400 2738,1338 2675,1338" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="2745" y="1322" font-size="9.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">mem_rd,</text>
+<text x="2745" y="1334" font-size="9.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">mem_wr</text>
+<rect x="2185" y="1265" width="510" height="220" fill="#f8fafc" stroke="#64748b" stroke-width="2.2" stroke-dasharray="8 5"/>
+<text x="2197" y="1287" font-size="12.5" fill="#334155" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">LOCAL MEMORY TAP (mem_tap.sv, off NoC R4)</text>
+<g><rect x="2505" y="1270" width="115" height="22" rx="11" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="2562.5" y="1285" font-size="10.5" fill="#92400e" text-anchor="middle" font-weight="bold">PLANNED (P2.2)</text></g>
+<rect x="2205" y="1300" width="470" height="76" fill="#f0fdf4" stroke="#15803d" stroke-width="2.5"/>
+<text x="2440.0" y="1322" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">MEMORY PORT INTERFACE</text>
+<text x="2440.0" y="1342.0" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RD channel | WR channel (1-cycle behavioural)</text>
+<text x="2440.0" y="1357.2" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">mem_addr[31:0], mem_wdata[511:0], mem_rdata[511:0], mem_ready</text>
+<rect x="2205" y="1396" width="470" height="76" fill="#f0fdf4" stroke="#15803d" stroke-width="2.5"/>
+<text x="2440.0" y="1418" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">MEMORY (local backing store, one per CPU tile)</text>
+<text x="2440.0" y="1438.0" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">256 MB window (0x0000_0000–0x0FFF_FFFF) | serves ONLY home addresses</text>
+<polyline points="2440,1376 2440,1396" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)" marker-start="url(#ab)"/>
+<polyline points="2658,957 2658,1300" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="2650" y="1246" font-size="10.5" fill="#1e293b" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">mem_wdata[511:0] (WB, P2.1)</text>
+<polyline points="2205,1338 2136,1338 2136,700 2184,700" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="2128" y="1246" font-size="11" fill="#1e293b" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">mem_rdata fill → ARB_TAP (R3)</text>
+<rect x="2843" y="440" width="284" height="95" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="2985.0" y="462" font-size="13" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">PACKETISER</text>
+<text x="2985.0" y="482.0" font-size="9.4" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">hdr: dst[63:56] src[55:48] msg[47:44] VC[43:42]</text>
+<text x="2985.0" y="495.0" font-size="9.4" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">H[41] T[40] WE/D[39] EX[38] LEN[37:32] A[31:0]</text>
+<text x="2985.0" y="508.0" font-size="9.4" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">512 b line → 8 × 64 b body flits</text>
+<rect x="2843" y="560" width="284" height="72" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="2985.0" y="582" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TX FIFO × 4 (VC0..VC3)</text>
+<text x="2985.0" y="602.0" font-size="10" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 flits / VC | VC from msg class, never rewritten</text>
+<rect x="2843" y="658" width="284" height="72" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="2985.0" y="680" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CREDIT GATE</text>
+<text x="2985.0" y="700.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4-bit credit counter / VC (init 4)</text>
+<text x="2985.0" y="714.5" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">flit sent iff credit &gt; 0</text>
+<polyline points="2985,535 2985,560" fill="none" stroke="#1e293b" stroke-width="2.0" marker-end="url(#ab)"/>
+<polyline points="2985,632 2985,658" fill="none" stroke="#1e293b" stroke-width="2.0" marker-end="url(#ab)"/>
+<rect x="2843" y="775" width="284" height="80" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="2985.0" y="797" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RX FIFO × 4 (per VC)</text>
+<text x="2985.0" y="817.0" font-size="10.2" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 flits / VC | credit returned on advance</text>
+<text x="2985.0" y="831.1" font-size="10.2" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC0 REQ, VC1 FWD, VC2 RESP, VC3 INV</text>
+<rect x="2843" y="885" width="284" height="105" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="2985.0" y="907" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DECODE + VC CHECK</text>
+<text x="2985.0" y="927.0" font-size="10.2" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">parse header; assert VC == class(msg) (I2/I3)</text>
+<text x="2985.0" y="941.1" font-size="10.2" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">8 × 64 b body → rx_data[511:0]</text>
+<text x="2985.0" y="955.2" font-size="10.2" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">→ rx_msg, rx_src, rx_addr, rx_data</text>
+<polyline points="2985,855 2985,885" fill="none" stroke="#1e293b" stroke-width="2.0" marker-end="url(#ab)"/>
+<rect x="2830" y="90" width="310" height="260" rx="20" fill="#f8fafc" stroke="#64748b" stroke-width="3.2" stroke-dasharray="8 5"/>
+<text x="2848" y="119" font-size="14.8" fill="#64748b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">NIC CONTROL</text>
+<g><rect x="3016" y="100" width="112" height="22" rx="11" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="3072.0" y="115" font-size="10.5" fill="#92400e" text-anchor="middle" font-weight="bold">PLANNED (P4.1)</text></g>
+<text x="2985.0" y="148" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">msg class → VC (VC0..VC3)</text>
+<text x="2985.0" y="165" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">header LEN (1 ctrl / 9 line flits)</text>
+<text x="2985.0" y="182" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">WE[39] = dirty on DATAFWD (N3b)</text>
+<text x="2985.0" y="199" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4-bit credit mgr (ruling AC)</text>
+<text x="2985.0" y="216" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC check on RX (invariant I2)</text>
+<polyline points="2900,350 2900,440" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="2905" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VcSel, LEN</text>
+<polyline points="3095,350 3095,658" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="3088" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">CreditOK</text>
+<polyline points="3127,695 3204,695 3204,878 3252,878" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="3168" y="686" font-size="10" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TX flit</text>
+<polyline points="3252,918 3170,918 3170,815 3127,815" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<text x="3210" y="933" font-size="10" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RX flit</text>
+<rect x="3235" y="90" width="430" height="260" rx="20" fill="#f8fafc" stroke="#64748b" stroke-width="3.2" stroke-dasharray="8 5"/>
+<text x="3253" y="119" font-size="14.8" fill="#64748b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">ROUTER CONTROL</text>
+<g><rect x="3541" y="100" width="112" height="22" rx="11" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="3597.0" y="115" font-size="10.5" fill="#92400e" text-anchor="middle" font-weight="bold">PLANNED (P4.2)</text></g>
+<text x="3450.0" y="148" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RC: XY deterministic (X first, then Y) | VC never rewritten</text>
+<text x="3450.0" y="165" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VA: 4 VCs × 4 flits/port (640 B/router) | credit[3:0] (AC)</text>
+<text x="3450.0" y="182" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">SA input: RESP &gt; INV &gt; FWD &gt; REQ + age escape @ 5 rounds (B1)</text>
+<text x="3450.0" y="199" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">SA output: port-granular round-robin (13-round bound; 11 corner)</text>
+<text x="3450.0" y="216" font-size="11.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">ST: wormhole, packet delimited by header LEN[37:32]</text>
+<rect x="3252" y="840" width="118" height="108" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="3311.0" y="862" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">LOCAL</text>
+<text x="3311.0" y="882.0" font-size="10.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">IN FIFO 4VC×4</text>
+<text x="3311.0" y="896.9" font-size="10.8" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">OUT reg + cred</text>
+<polyline points="3370,878 3405,878" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<polyline points="3405,918 3370,918" fill="none" stroke="#1e293b" stroke-width="2.3" marker-end="url(#ab)"/>
+<rect x="3405" y="445" width="42" height="520" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="3426" y="468" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">5×5</text>
+<text x="3426" y="705" font-size="15" font-weight="bold" fill="#1e293b" text-anchor="middle" transform="rotate(-90 3426 705)">CROSSBAR (ST)</text>
+<polyline points="3311,350 3311,840" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="3305" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RC/VA (local)</text>
+<polyline points="3426,350 3426,445" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="3431" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">SA grants</text>
+<polyline points="3545,350 3545,445" fill="none" stroke="#0b6fa4" stroke-width="2.1" marker-end="url(#ar)"/>
+<text x="3550" y="372" font-size="10.8" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RC / VA</text>
+<rect x="3485" y="445" width="120" height="108" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="3545.0" y="467" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">PORT N</text>
+<text x="3545.0" y="487.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">IN FIFO 4VC×4</text>
+<text x="3545.0" y="501.5" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">OUT reg + cred</text>
+<text x="3545.0" y="516.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RC / VA / SA</text>
+<rect x="3695" y="445" width="245" height="108" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="3817.5" y="467" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">MESH PORT N IF</text>
+<text x="3817.5" y="487.0" font-size="9.0" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">OUT: flit[63:0], vc[1:0], valid, cred_out[3:0]</text>
+<text x="3817.5" y="499.4" font-size="9.0" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">IN:  flit[63:0], vc[1:0], valid, cred_in[3:0]</text>
+<text x="3817.5" y="511.8" font-size="9.0" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">↔ NEIGHBOUR N: T1 (0,1)</text>
+<polyline points="3447,477 3485,477" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<polyline points="3485,521 3447,521" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<polyline points="3605,477 3695,477" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<polyline points="3695,521 3605,521" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="3650" y="414" font-size="9.4" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">flit +</text>
+<text x="3650" y="426" font-size="9.4" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">cred[3:0]</text>
+<rect x="3485" y="575" width="120" height="108" fill="#ffffff" stroke="#64748b" stroke-width="2.5" stroke-dasharray="6 3"/>
+<text x="3545.0" y="597" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">PORT E</text>
+<text x="3545.0" y="617.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">IN FIFO 4VC×4</text>
+<text x="3545.0" y="631.5" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">OUT reg + cred</text>
+<text x="3545.0" y="646.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RC / VA / SA</text>
+<rect x="3695" y="575" width="245" height="108" fill="#ffffff" stroke="#1e293b" stroke-width="2.5"/>
+<text x="3817.5" y="597" font-size="12.5" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">MESH PORT E IF</text>
+<text x="3817.5" y="617.0" font-size="9.0" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">OUT: flit[63:0], vc[1:0], valid, cred_out[3:0]</text>
+<text x="3817.5" y="629.4" font-size="9.0" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">IN:  flit[63:0], vc[1:0], valid, cred_in[3:0]</text>
+<text x="3817.5" y="641.8" font-size="9.0" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">↔ NEIGHBOUR E: T2 (1,0)</text>
+<polyline points="3447,607 3485,607" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<polyline points="3485,651 3447,651" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<polyline points="3605,607 3695,607" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<polyline points="3695,651 3605,651" fill="none" stroke="#1e293b" stroke-width="2.2" marker-end="url(#ab)"/>
+<text x="3650" y="544" font-size="9.4" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">flit +</text>
+<text x="3650" y="556" font-size="9.4" fill="#1e293b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">cred[3:0]</text>
+<rect x="3485" y="705" width="120" height="108" fill="#f1f5f9" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
+<text x="3545.0" y="727" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">PORT S</text>
+<text x="3545.0" y="747.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tied off</text>
+<text x="3545.0" y="761.5" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(corner tile)</text>
+<rect x="3695" y="705" width="245" height="108" fill="#f1f5f9" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
+<text x="3817.5" y="727" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">MESH PORT S IF</text>
+<text x="3817.5" y="747.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tied off at corner</text>
+<text x="3817.5" y="761.5" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(pruned by synthesis)</text>
+<text x="3817.5" y="776.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">no neighbour</text>
+<polyline points="3447,759 3485,759" fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="4 4"/>
+<polyline points="3605,759 3695,759" fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="4 4"/>
+<text x="3650" y="753" font-size="9.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">✕ TIED 0</text>
+<rect x="3485" y="835" width="120" height="108" fill="#f1f5f9" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
+<text x="3545.0" y="857" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">PORT W</text>
+<text x="3545.0" y="877.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tied off</text>
+<text x="3545.0" y="891.5" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(corner tile)</text>
+<rect x="3695" y="835" width="245" height="108" fill="#f1f5f9" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
+<text x="3817.5" y="857" font-size="12.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">MESH PORT W IF</text>
+<text x="3817.5" y="877.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tied off at corner</text>
+<text x="3817.5" y="891.5" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(pruned by synthesis)</text>
+<text x="3817.5" y="906.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">no neighbour</text>
+<polyline points="3447,889 3485,889" fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="4 4"/>
+<polyline points="3605,889 3695,889" fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="4 4"/>
+<text x="3650" y="883" font-size="9.5" fill="#64748b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">✕ TIED 0</text>
+<rect x="3695" y="90" width="245" height="260" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="2.2"/>
+<text x="3817" y="113" font-size="13" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">2×2 MESH (Ruling Y)</text>
+<text x="3817" y="130" font-size="10.2" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">TILE_ID = 2·X + Y = addr[12:11]</text>
+<rect x="3722" y="144" width="70" height="42" rx="6" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
+<text x="3757" y="161" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">T1</text>
+<text x="3757" y="175" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(0,1)</text>
+<rect x="3842" y="144" width="70" height="42" rx="6" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
+<text x="3877" y="161" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">T3</text>
+<text x="3877" y="175" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(1,1)</text>
+<rect x="3722" y="218" width="70" height="42" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="2.8"/>
+<text x="3757" y="235" font-size="10.8" fill="#1e3a8a" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">T0 ★</text>
+<text x="3757" y="249" font-size="10.8" fill="#1e3a8a" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(0,0)</text>
+<rect x="3842" y="218" width="70" height="42" rx="6" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
+<text x="3877" y="235" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">T2</text>
+<text x="3877" y="249" font-size="10.8" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">(1,0)</text>
+<polyline points="3792,165 3842,165" fill="none" stroke="#1e293b" stroke-width="2.0" marker-end="url(#ab)" marker-start="url(#ab)"/>
+<polyline points="3792,239 3842,239" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#ab)" marker-start="url(#ab)"/>
+<polyline points="3757,218 3757,186" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#ab)" marker-start="url(#ab)"/>
+<polyline points="3877,218 3877,186" fill="none" stroke="#1e293b" stroke-width="2.0" marker-end="url(#ab)" marker-start="url(#ab)"/>
+<text x="3817" y="286" font-size="10.2" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">X: west → east  |  Y: south → north</text>
+<text x="3817" y="307" font-size="10.2" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">T0: N,E | T1: S,E | T2: N,W | T3: S,W</text>
+<text x="3817" y="330" font-size="10" fill="#dc2626" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4×4 DMA tile gated (B4: no 2×2 DMA)</text>
+<text x="1980" y="1528" font-size="22" fill="#0b6fa4" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Figure 1   Tile Micro-architecture of the Cache-Coherent 2×2 Mesh Multicore (Tile 0) — Cross-Referenced with RTL, Spec Sheet &amp; Whitepaper v3.0</text>
+<rect x="25" y="1555" width="1110" height="695" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+<text x="45" y="1583" font-size="16" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Legend (Colors, Status Badges &amp; Symbols)</text>
+<polyline points="45,1611 125,1611" fill="none" stroke="#1e293b" stroke-width="2.5" marker-end="url(#ab)"/>
+<text x="138" y="1616" font-size="12.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">datapath / message bus (black, width noted)</text>
+<polyline points="45,1641 125,1641" fill="none" stroke="#0b6fa4" stroke-width="2.3" marker-end="url(#ar)"/>
+<text x="138" y="1646" font-size="12.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">control / handshake / status signal (blue)</text>
+<rect x="45" y="1661" width="80" height="24" rx="10" fill="#f0f9ff" stroke="#0b6fa4" stroke-width="2.5"/>
+<text x="138" y="1678" font-size="12.5" fill="#0b6fa4" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">controller / FSM (rounded blue box)</text>
+<rect x="45" y="1693" width="80" height="24" fill="#fffbeb" stroke="#d97706" stroke-width="2.2"/>
+<text x="138" y="1710" font-size="12.5" fill="#b45309" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">cache / directory storage array (amber)</text>
+<rect x="45" y="1725" width="80" height="24" fill="#ecfdf5" stroke="#15803d" stroke-width="2.2"/>
+<text x="138" y="1742" font-size="12.5" fill="#15803d" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">address decoder / local memory tap (green)</text>
+<rect x="45" y="1757" width="80" height="24" fill="#fefce8" stroke="#15803d" stroke-width="2.2"/>
+<text x="138" y="1774" font-size="12.5" fill="#15803d" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">L2 bank (l2_bank.sv — IMPLEMENTED 8×4)</text>
+<rect x="580" y="1599" width="80" height="24" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="672" y="1616" font-size="12.5" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">module / subsystem boundary</text>
+<rect x="580" y="1631" width="80" height="24" fill="#f8fafc" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="672" y="1648" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">planned / not yet in RTL (Phases 2–6)</text>
+<rect x="580" y="1663" width="80" height="24" fill="#f1f5f9" stroke="#64748b" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="672" y="1680" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tied-off corner port (pruned by synthesis)</text>
+<polygon points="585,1695 625,1700 625,1718 585,1723" fill="#fff" stroke="#1e293b" stroke-width="2.2"/>
+<text x="672" y="1713" font-size="12.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">multiplexer</text>
+<rect x="580" y="1731" width="40" height="26" fill="#fff" stroke="#1e293b" stroke-width="2.2"/>
+<polyline points="589,1731 600,1742 611,1731" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+<text x="672" y="1749" font-size="12.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">clocked storage (CLK triangle)</text>
+<g><rect x="580" y="1763" width="95" height="22" rx="11" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="627.5" y="1778" font-size="10.5" fill="#166534" text-anchor="middle" font-weight="bold">RTL: FROZEN</text></g>
+<g><rect x="682" y="1763" width="100" height="22" rx="11" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="732.0" y="1778" font-size="10.5" fill="#1e40af" text-anchor="middle" font-weight="bold">IMPLEMENTED</text></g>
+<g><rect x="789" y="1763" width="80" height="22" rx="11" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="829.0" y="1778" font-size="10.5" fill="#92400e" text-anchor="middle" font-weight="bold">PLANNED</text></g>
+<text x="878" y="1779" font-size="12.5" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RTL status badges</text>
+<text x="45" y="1823" font-size="13" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">64-bit Header Flit Layout (tile_pkg.sv:124–133, WP §3.8) — body flits = 64 b pure payload, delimited by LEN[37:32]</text>
+<rect x="45" y="1837" width="118" height="46" fill="#dbeafe" stroke="#1e293b" stroke-width="1.8"/>
+<text x="104.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dest[63:56]</text>
+<text x="104.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">8 b</text>
+<rect x="163" y="1837" width="118" height="46" fill="#dbeafe" stroke="#1e293b" stroke-width="1.8"/>
+<text x="222.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">src[55:48]</text>
+<text x="222.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">8 b</text>
+<rect x="281" y="1837" width="92" height="46" fill="#fef3c7" stroke="#1e293b" stroke-width="1.8"/>
+<text x="327.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">msg[47:44]</text>
+<text x="327.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 b</text>
+<rect x="373" y="1837" width="86" height="46" fill="#dcfce7" stroke="#1e293b" stroke-width="1.8"/>
+<text x="416.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC[43:42]</text>
+<text x="416.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">2 b</text>
+<rect x="459" y="1837" width="35" height="46" fill="#f1f5f9" stroke="#1e293b" stroke-width="1.8"/>
+<text x="476.5" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">H</text>
+<text x="476.5" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">41</text>
+<rect x="494" y="1837" width="35" height="46" fill="#f1f5f9" stroke="#1e293b" stroke-width="1.8"/>
+<text x="511.5" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">T</text>
+<text x="511.5" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">40</text>
+<rect x="529" y="1837" width="48" height="46" fill="#fee2e2" stroke="#1e293b" stroke-width="1.8"/>
+<text x="553.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">WE/D</text>
+<text x="553.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">39</text>
+<rect x="577" y="1837" width="38" height="46" fill="#f1f5f9" stroke="#1e293b" stroke-width="1.8"/>
+<text x="596.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">EX</text>
+<text x="596.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">38</text>
+<rect x="615" y="1837" width="98" height="46" fill="#e0e7ff" stroke="#1e293b" stroke-width="1.8"/>
+<text x="664.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">LEN[37:32]</text>
+<text x="664.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">6 b</text>
+<rect x="713" y="1837" width="402" height="46" fill="#fffbeb" stroke="#1e293b" stroke-width="1.8"/>
+<text x="914.0" y="1857" font-size="11" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">addr[31:0]</text>
+<text x="914.0" y="1875" font-size="10" fill="#475569" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">32 b (line address)</text>
+<text x="45" y="1905" font-size="11.5" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Notes: Tail[40]=1 only on 1-flit pkts (LEN=1); WE[39]=dirty on DATAFWD (N3b); VC[43:42] checked == class(msg) (I2/I3, never routing input).</text>
+<text x="45" y="1943" font-size="13" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RTL vs. Target Build Inventory (docs/BUILD_ORDER.md &amp; rtl/FROZEN.md5)</text>
+<rect x="45" y="1959" width="1070" height="38" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="55" y="1983" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">tile_pkg.sv</text>
+<text x="195" y="1983" font-size="11" fill="#15803d" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">FROZEN (md5)</text>
+<text x="308" y="1983" font-size="11" fill="#334155" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">N=2, 64b flit, 23b L2 word, 10b Dir entry, AGE_THRESH=5, BANK_ARB_TAP_FIRST removed</text>
+<rect x="45" y="1999" width="1070" height="38" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="55" y="2023" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">l1_mesi_ctrl.sv</text>
+<text x="195" y="2023" font-size="11" fill="#15803d" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">FROZEN (md5)</text>
+<text x="308" y="2023" font-size="11" fill="#334155" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">9-state MESI, B2 conflict evict, B6 abort, bank_req_*=0; 1-line scaffold + folded 9-flit TX/RX</text>
+<rect x="45" y="2039" width="1070" height="38" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="55" y="2063" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dir_ctrl.sv</text>
+<text x="195" y="2063" font-size="11" fill="#15803d" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">FROZEN (md5)</text>
+<text x="308" y="2063" font-size="11" fill="#334155" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">8-state FSM, B7 per-VC RX (4×4), B10 valid, DMA_EN=0; 1-entry scaffold; DIR_EVICT unreachable (OI-7)</text>
+<rect x="45" y="2079" width="1070" height="38" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="55" y="2103" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">l2_ctrl.sv</text>
+<text x="195" y="2103" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">IMPLEMENTED</text>
+<text x="308" y="2103" font-size="11" fill="#334155" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">B9 3×FIFO4 (L1/REM/TAP) + RR, BANK_LATENCY delay line, DTR regs, wraps u_bank (not in FROZEN.md5)</text>
+<rect x="45" y="2119" width="1070" height="38" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="55" y="2143" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">l2_bank.sv</text>
+<text x="195" y="2143" font-size="11" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">IMPLEMENTED</text>
+<text x="308" y="2143" font-size="11" fill="#334155" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">8×4×64 B, {valid, addr[31:13], addr[7:6], dirty} 23b, tree-PLRU, 1-cyc rsp, victim_* (P1 1.2)</text>
+<rect x="45" y="2159" width="1070" height="38" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="55" y="2183" font-size="11.5" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Phase 2–6 RTL</text>
+<text x="195" y="2183" font-size="11" fill="#b45309" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">NOT IN RTL</text>
+<text x="308" y="2183" font-size="11" fill="#334155" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DIR_EVICT (P2.1), mem_tap (P2.2), intra_tile_mux (P2.3), L1/Dir arrays (P3), nic/router/cpu_tile (P4), mesh/fpga (P5-6)</text>
+<rect x="1160" y="1555" width="1270" height="695" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+<text x="1182" y="1583" font-size="16" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Virtual Channels, Message Set, Address Map &amp; Protocol Bounds</text>
+<rect x="1182" y="1605" width="1226" height="34" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="1196" y="1627" font-size="12.5" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC0  REQ</text>
+<text x="1312" y="1627" font-size="12" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">GETS (1), GETM (1), PUTS (1), PUTM (9)</text>
+<text x="1910" y="1627" font-size="11.4" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 flits/port  |  *DMA_WRITE (9, gated 4×4 only)</text>
+<rect x="1182" y="1643" width="1226" height="34" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="1196" y="1665" font-size="12.5" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC1  FWD</text>
+<text x="1312" y="1665" font-size="12" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">FWD_GETS (1), FWD_GETM (1)</text>
+<text x="1910" y="1665" font-size="11.4" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 flits/port  |  dir → owner</text>
+<rect x="1182" y="1681" width="1226" height="34" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="1196" y="1703" font-size="12.5" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC2  RESP</text>
+<text x="1312" y="1703" font-size="12" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">DATA (9), DATAFWD (9), INVACK (1), UNBLOCK (1), PUTACK (1)</text>
+<text x="1910" y="1703" font-size="11.4" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 flits/port  |  *DMA_ACK (1, gated 4×4 only)</text>
+<rect x="1182" y="1719" width="1226" height="34" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="1196" y="1741" font-size="12.5" fill="#0b6fa4" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">VC3  INV</text>
+<text x="1312" y="1741" font-size="12" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">INV (1)</text>
+<text x="1910" y="1741" font-size="11.4" fill="#475569" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4 flits/port  |  dir → sharers \ {req}</text>
+<text x="1182" y="1777" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Baseline = 12 core messages (0000–1011); 1100/1101 gated DMA (4×4 only per B4; asserted unreachable in 2×2); 1110/1111 Reserved.</text>
+<text x="1182" y="1798" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Router arbitration: input VC fixed priority RESP &gt; INV &gt; FWD &gt; REQ + age escape at 5 rounds (B1, oldest counter wins); output switch = port-granular RR.</text>
+<text x="1182" y="1819" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Fairness &amp; liveness bounds: 5 + 3 + 5 = 13 rounds interior (5 + 3 + 3 = 11 corner) | Derived timeout T = 64 cyc (2×2 formal) / 150 cyc (4×4 sim).</text>
+<text x="1182" y="1840" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Directory receive path: 4 per-VC mailboxes (depth 4) popped RESP &gt; INV &gt; FWD &gt; REQ (B7.1); re-issue enters back of VC0 FIFO (B8, Lemma L2).</text>
+<text x="1182" y="1877" font-size="13" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">32-bit Physical Address Map (2×2 config, N=2; L1 &amp; L2 sets DISJOINT):</text>
+<rect x="1182" y="1889" width="440" height="42" fill="#fffbeb" stroke="#1e293b" stroke-width="1.8"/>
+<text x="1402.0" y="1915" font-size="12" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[31:13] L2 tag (19 b)</text>
+<rect x="1622" y="1889" width="200" height="42" fill="#ecfdf5" stroke="#1e293b" stroke-width="1.8"/>
+<text x="1722.0" y="1915" font-size="12" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[12:11] home (2 b)</text>
+<rect x="1822" y="1889" width="206" height="42" fill="#dbeafe" stroke="#1e293b" stroke-width="1.8"/>
+<text x="1925.0" y="1915" font-size="12" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[10:8] L2 set (3 b)</text>
+<rect x="2028" y="1889" width="180" height="42" fill="#fef3c7" stroke="#1e293b" stroke-width="1.8"/>
+<text x="2118.0" y="1915" font-size="12" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[7:6] L1 set (2 b)</text>
+<rect x="2208" y="1889" width="200" height="42" fill="#f1f5f9" stroke="#1e293b" stroke-width="1.8"/>
+<text x="2308.0" y="1915" font-size="12" fill="#1e293b" text-anchor="middle" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">[5:0] offset (6 b)</text>
+<text x="1182" y="1957" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Stored tags: L1 = addr[31:8] (24 b); L2 word = {valid, addr[31:13], addr[7:6], dirty} = 23 b (21 b non-contiguous addr tag). Home bits not stored.</text>
+<text x="1182" y="1980" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Routing rule R1: home == TILE_ID → Mux routes directly to local Dir (no NIC/NoC). home ≠ TILE_ID → NIC → 5-port XY Router (X first, then Y).</text>
+<text x="1182" y="2003" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Bank &amp; coherence policy (R2/R3/B10): bank first, tap only on bank miss; DIR_M owner L1 is authoritative (bank stale); Valid cleared ONLY on DIR_EVICT.</text>
+<text x="1182" y="2026" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Directory entry (32 b BRAM word, 10 b used @ 2×2): [31:10] pad | [9] V | [8:5] sharers[4] | [4:3] owner[2] | [2:0] state[3] (idx = {addr[10:8], way}).</text>
+<text x="1182" y="2049" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Deadlock freedom (§4.6): Layer 1 (XY + VC preserved) ∧ Layer 2 (REQ&lt;FWD&lt;INV&lt;RESP ascending inter-class) ∧ Layer 3 (credits) + Premises R &amp; F.</text>
+<text x="1182" y="2072" font-size="12.2" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Scaling &amp; FPGA budget (ZedBoard XC7Z020 @ 100 MHz): flat full-map directory bounded at N ≤ 16; 2×2 est. 13–19k LUTs, 28–80 BRAM36 (4×4 sim-only).</text>
+<rect x="1182" y="2117" width="1226" height="98" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="1198" y="2141" font-size="12.5" fill="#166534" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Directed &amp; Gate Verification Observed in Repo (REPORT.md + tb_rtl_evidence/SUMMARY.md):</text>
+<text x="1198" y="2162" font-size="11.8" fill="#14532d" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Spec gate: 137/137 PASS (verify_patch_set.py) | Coding lint: 49/49 PASS (check_rules.py --verilator) | FROZEN.md5: 3/3 OK.</text>
+<text x="1198" y="2181" font-size="11.8" fill="#14532d" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Directed RTL: tb_l2_bank (8/8 PASS), tb_l2_joint (4/4 PASS), directed_l2_arb (4/4), directed_b10_putm (3/3), owner_evict (2/2), upgrade_race (1/1), vc0_fifo (1/1).</text>
+<text x="1198" y="2200" font-size="11.8" fill="#14532d" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Formal sby_k64: OPEN (conditional on assume(!dir_oflow) while NIC credits unimplemented); B8.1 re-issue ordering verified in ref_model + vc0_fifo (accept-only RTL).</text>
+<rect x="2455" y="1555" width="1480" height="695" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+<text x="2478" y="1583" font-size="16" fill="#1e293b" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">RTL / Spec / Whitepaper Cross-Reference &amp; Visual Corrections Applied</text>
+<text x="2478" y="1611" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">1. FIXED — L2 Bank is IMPLEMENTED, not a stub (commit 45fa59b): removed stale red &#x27;STUB req_ready=0&#x27; box; now shows real 8×4</text>
+<text x="2478" y="1635" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">   tag/data arrays, {valid, addr[31:13], addr[7:6], dirty} (23 b), tree-PLRU, 1-cycle registered rsp, and victim_* outputs.</text>
+<text x="2478" y="1659" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">2. FIXED — No L2 Bank Bypass (R2 + l2_ctrl.sv): routed all bank traffic through l2_ctrl (3×FIFO4 ARB_L1/REM/TAP + RR, BANK_LATENCY</text>
+<text x="2478" y="1683" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">   pipe) &amp; R3 Adapter; mem_rdata fill now enters ARB_TAP via clear open corridor x=2136 (never behind RSP ROUTE + DTR).</text>
+<text x="2478" y="1707" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">3. FIXED — Scaffold vs. Full Array Boundaries: explicitly marked l1_mesi_ctrl (1-line + vic_* + folded 9-flit TX/RX; bank_req=0)</text>
+<text x="2478" y="1731" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">   and dir_ctrl (1-entry + B7 per-VC RX; DIR_EVICT OI-7 unreachable) vs. planned 4×4 L1 / 32-entry Dir arrays (Phase 3).</text>
+<text x="2478" y="1755" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">4. FIXED — Planned Modules &amp; Corner Tie-Offs: intra_tile_mux, nic, router, mem_tap tagged PLANNED; T0 corner ports S &amp; W drawn</text>
+<text x="2478" y="1779" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">   with explicit &#x27;✕ TIED 0&#x27; stubs (no misleading active bidirectional arrows), while N (→T1) &amp; E (→T2) show live traffic links.</text>
+<text x="2478" y="1803" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">5. FIXED — Spec/LLD Reconciliation: L2 word 23 b, age escape 5 rounds (B1/D3), credit[3:0] (AC), BANK_ARB_TAP_FIRST removed (B9),</text>
+<text x="2478" y="1827" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">   Valid cleared only on DIR_EVICT (B10/D1), bank_req_dirty (N3a), Ruling Y tile numbering + roomy 2×2 mini-map spacing.</text>
+<text x="2478" y="1851" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">6. FIXED — Zero-Crowding Layout &amp; Planar Routing: expanded L1↔MUX (135px), MUX↔HOME (160px), RX↔DIR (95px, clear of h_msg/entry),</text>
+<text x="2478" y="1875" font-size="11.8" fill="#1e293b" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">   DIR↔l2_ctrl (85px), HOME↔NIC (110px), &amp; planar NIC↔ROUTER (95px); routed L1 fill below 0/1 mux; moved headers to footers.</text>
+<rect x="2478" y="1947" width="1434" height="272" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+<text x="2494" y="1973" font-size="13" fill="#9a3412" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Known RTL / Spec Gaps &amp; Open Verification Boundaries (Directly Observed):</text>
+<text x="2494" y="1999" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• R3 Port Gap (l2_ctrl.sv:10–16): dir_ctrl pulses bank_req_valid with no ready &amp; expects bank_rsp_valid; l2_ctrl exposes ready/valid</text>
+<text x="2494" y="2023" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  FIFOs &amp; rem_resp_valid. Physical adapter lives in tb/directed/Makefile (tb_l2_joint.sv) until cpu_tile integration.</text>
+<text x="2494" y="2047" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• DTR Split: dir_ctrl tracks dtr_busy=(state!=DIR_I) &amp; pending_op internally; l2_ctrl also holds dtr_set_*/dtr_clear regs (tied 0 in tb_l2_joint).</text>
+<text x="2494" y="2071" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Unused / Stubbed Ports: l1_mesi_ctrl.bank_req_*=0 (all L1 data via dir DATA); dir_ctrl.bank_rsp_rstrb/rlast unused; l2_ctrl has no</text>
+<text x="2494" y="2095" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">  tap_resp_* &amp; bank_resp_tag is unused; evict_sub_t in tile_pkg unused while DIR_EVICT is unreachable (OI-7, dir_ctrl.sv:488).</text>
+<text x="2494" y="2119" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Core Data Width: l1_mesi_ctrl.core_req_wdata is [511:0] (line-granular scaffold) vs. LLD [63:0] word-granular target.</text>
+<text x="2494" y="2143" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• Mutable vs. Frozen RTL: l2_bank.sv &amp; l2_ctrl.sv are excluded from FROZEN.md5 (editable for P2+); missing modules (P2–P6) have 0 RTL lines today.</text>
+<text x="2494" y="2167" font-size="11.6" fill="#7c2d12" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">• B8.1 Re-issue Ordering: l1_mesi_ctrl implements accept-only (no decline path); B8.1 verified in ref_model + directed_vc0_fifo.</text>
+</svg>
