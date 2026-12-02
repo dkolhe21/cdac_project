@@ -50,7 +50,7 @@ An implementation row is marked **Green** if and only if all four conditions pas
 1. **RTL Unit Green**: SystemVerilog module compiles clean with zero warnings under Verilator (`-Wall`) — enforced by `python3 lint/check_rules.py --verilator` against the **canonical 25-rule set** in `lint/coding_rules.json` (CR01: no `%Error`; CR02: only the recorded style warning classes fire; CR03–CR25: the source-level synthesis/style rules) — and passes directed unit testbenches.
 2. **SVA Category Clean**: All mapped SystemVerilog Assertions in categories A1–A8 pass Bounded Model Checking ($K = 64$) under SymbiYosys.
 3. **Reference-Model Shadow Agrees**: The transaction-level shadow reference model (`pyuvm`/`cocotb`) achieves 0 data and state mismatches on the test suite.
-4. **Verifier Gate Pass**: `python3 scripts/verify_patch_set.py --dir white_papers/final --build-script scripts/build_diagrams_html.py` returns **PASS - 134/134 checks**, guaranteeing zero specification regression.
+4. **Verifier Gate Pass**: `python3 scripts/verify_patch_set.py` returns **PASS - 137/137 checks**, guaranteeing zero specification regression.
 
 
 ---
