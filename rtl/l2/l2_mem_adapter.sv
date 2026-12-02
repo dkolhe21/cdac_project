@@ -121,7 +121,7 @@ module l2_mem_adapter import tile_pkg::*; (
         input logic [ADDR_W-1:0]        ctx
     );
         logic _unused_ctx;
-        _unused_ctx = |ctx[31:13] | |ctx[7:0]; /* verilator lint_off UNUSEDSIGNAL */
+        _unused_ctx = |ctx[31:13] | |ctx[7:0];
         victim_addr_of = {vtag[L2_ADDR_TAG_W-1:L1_SET_W],
                           ctx[HOME_HI:HOME_LO],
                           ctx[L2_SET_HI:L2_SET_LO],

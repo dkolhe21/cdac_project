@@ -146,6 +146,93 @@ def main():
             check_iverilog(mod, cfg["iverilog"], results)
         check_source(mod, src_rules, results)
 
+    # Standalone elaboration check for l2_ctrl + l2_bank (K6d: outside coding_rules.json)
+    if args.module in (None, "l2_ctrl"):
+        if do_i:
+            rc, out = run(
+                ["iverilog", "-g2012", "-Wall", "-Irtl/pkg", "-o", "/tmp/l2_elab",
+                 "rtl/pkg/tile_pkg.sv", "rtl/l2/l2_ctrl.sv", "rtl/l2/l2_bank.sv"],
+                REPO,
+            )
+            if rc == 0:
+                results.append(("PASS", "ELAB_L2", "l2_ctrl+l2_bank",
+                                f"iverilog exit 0 ({len(out.splitlines())} line(s))"))
+            else:
+                results.append(("FAIL", "ELAB_L2", "l2_ctrl+l2_bank",
+                                f"exit {rc}; " + " | ".join(out.splitlines()[:3])))
+        if do_v:
+            rc, out = run(
+                ["verilator", "--lint-only", "-Wall", "-Irtl/pkg",
+                 "lint/verilator.vlt", "--top-module", "l2_ctrl",
+                 "rtl/pkg/tile_pkg.sv", "rtl/l2/l2_bank.sv", "rtl/l2/l2_ctrl.sv"],
+                REPO,
+            )
+            errs = [l for l in out.splitlines() if "%Error" in l or "%Warning" in l]
+            if rc == 0 and not errs:
+                results.append(("PASS", "ELAB_L2_V", "l2_ctrl+l2_bank",
+                                "verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors"))
+            else:
+                results.append(("FAIL", "ELAB_L2_V", "l2_ctrl+l2_bank",
+                                f"exit {rc}; " + "; ".join(errs[:3])))
+
+    # Standalone elaboration check for mem_tap (step 2.2a)
+    if args.module in (None, "mem_tap"):
+        if do_i:
+            rc, out = run(
+                ["iverilog", "-g2012", "-Wall", "-Irtl/pkg", "-o", "/tmp/mem_tap_elab",
+                 "rtl/pkg/tile_pkg.sv", "rtl/mem_tap/mem_tap.sv"],
+                REPO,
+            )
+            if rc == 0:
+                results.append(("PASS", "ELAB_MEM_TAP", "mem_tap",
+                                f"iverilog exit 0 ({len(out.splitlines())} line(s))"))
+            else:
+                results.append(("FAIL", "ELAB_MEM_TAP", "mem_tap",
+                                f"exit {rc}; " + " | ".join(out.splitlines()[:3])))
+        if do_v:
+            rc, out = run(
+                ["verilator", "--lint-only", "-Wall", "-Irtl/pkg",
+                 "lint/verilator.vlt", "--top-module", "mem_tap",
+                 "rtl/pkg/tile_pkg.sv", "rtl/mem_tap/mem_tap.sv"],
+                REPO,
+            )
+            errs = [l for l in out.splitlines() if "%Error" in l or "%Warning" in l]
+            if rc == 0 and not errs:
+                results.append(("PASS", "ELAB_MEM_TAP_V", "mem_tap",
+                                "verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors"))
+            else:
+                results.append(("FAIL", "ELAB_MEM_TAP_V", "mem_tap",
+                                f"exit {rc}; " + "; ".join(errs[:3])))
+
+    # Standalone elaboration check for l2_mem_adapter (step 2.2b)
+    if args.module in (None, "l2_mem_adapter"):
+        if do_i:
+            rc, out = run(
+                ["iverilog", "-g2012", "-Wall", "-Irtl/pkg", "-o", "/tmp/l2_mem_adapter_elab",
+                 "rtl/pkg/tile_pkg.sv", "rtl/l2/l2_mem_adapter.sv"],
+                REPO,
+            )
+            if rc == 0:
+                results.append(("PASS", "ELAB_L2_ADP", "l2_mem_adapter",
+                                f"iverilog exit 0 ({len(out.splitlines())} line(s))"))
+            else:
+                results.append(("FAIL", "ELAB_L2_ADP", "l2_mem_adapter",
+                                f"exit {rc}; " + " | ".join(out.splitlines()[:3])))
+        if do_v:
+            rc, out = run(
+                ["verilator", "--lint-only", "-Wall", "-Irtl/pkg",
+                 "lint/verilator.vlt", "--top-module", "l2_mem_adapter",
+                 "rtl/pkg/tile_pkg.sv", "rtl/l2/l2_mem_adapter.sv"],
+                REPO,
+            )
+            errs = [l for l in out.splitlines() if "%Error" in l or "%Warning" in l]
+            if rc == 0 and not errs:
+                results.append(("PASS", "ELAB_L2_ADP_V", "l2_mem_adapter",
+                                "verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors"))
+            else:
+                results.append(("FAIL", "ELAB_L2_ADP_V", "l2_mem_adapter",
+                                f"exit {rc}; " + "; ".join(errs[:3])))
+
     for status, rid, name, detail in results:
         print(f"[{status}] {rid:<5} {name:<16} {detail}")
     nfail = sum(1 for s, *_ in results if s == "FAIL")
