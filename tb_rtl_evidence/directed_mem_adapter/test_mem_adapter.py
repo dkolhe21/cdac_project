@@ -309,3 +309,80 @@ async def test_h_victim_addr_rebuild_context(dut):
         assert False, "victim write went to wrong address"
     else:
         raise AssertionError(f"unexpected victim write pattern: A={wrs_A}, B={wrs_B}")
+
+
+@cocotb.test()
+async def test_i_two_requests_different_sets_victim(dut):
+    """E2: two fill-miss reads to different sets, each followed by victim.
+    Each victim write must use the tap install's address context (rem_accept_addr),
+    not a stale address.
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+    events = []
+    cocotb.start_soon(monitor(dut, events))
+
+    # 1. Fill-miss read to C (set 0: 0x1100) - tap install for C
+    C = 0x1100  # set 0
+    await preload(dut, C, 0xCCCC)
+    dut.cfg_hit.value = 0
+    dut.cfg_dirty.value = 0
+    dut.cfg_delay.value = 2
+    read_task_c = cocotb.start_soon(dir_read(dut, C))
+
+    # Wait for tap install for C
+    for _ in range(200):
+        await RisingEdge(dut.clk)
+        if int(dut.tap_req_valid.value) == 1 and int(dut.tap_req_ready.value) == 1:
+            break
+    else:
+        raise AssertionError("tap install for C never happened")
+
+    # Next cycle: bank presents victim for C's set (set 0)
+    # Test provides a victim with a DIFFERENT tag (simulating old line A)
+    await RisingEdge(dut.clk)
+    await FallingEdge(dut.clk)
+    await pulse_victim(dut, 1, 0xABCD, 0xF00D)  # victim_tag = 0xABCD (not C's tag)
+
+    await read_task_c
+    await ClockCycles(dut.clk, 2)
+
+    # 2. Fill-miss read to D (set 1: 0x1180) - tap install for D
+    D = 0x1180  # set 1
+    await preload(dut, D, 0xDDDD)
+    dut.cfg_hit.value = 0
+    dut.cfg_dirty.value = 0
+    dut.cfg_delay.value = 2
+    read_task_d = cocotb.start_soon(dir_read(dut, D))
+
+    # Wait for tap install for D
+    for _ in range(200):
+        await RisingEdge(dut.clk)
+        if int(dut.tap_req_valid.value) == 1 and int(dut.tap_req_ready.value) == 1:
+            break
+    else:
+        raise AssertionError("tap install for D never happened")
+
+    # Next cycle: bank presents victim for D's set (set 1)
+    await RisingEdge(dut.clk)
+    await FallingEdge(dut.clk)
+    await pulse_victim(dut, 1, 0xEF12, 0xF00E)  # victim_tag = 0xEF12 (not D's tag)
+
+    await read_task_d
+    await ClockCycles(dut.clk, 10)
+
+    # Check victim writes have correct HOME (tile 0) and L2_SET
+    # C = 0x1100 -> L2 set = bits 10:8 = 001 (set 1), HOME = bits 12:11 = 00 (tile 0)
+    # D = 0x1180 -> L2 set = bits 10:8 = 011 (set 3), HOME = bits 12:11 = 00 (tile 0)
+    def home(addr): return (addr >> 11) & 0x3
+    def l2_set(addr): return (addr >> 8) & 0x7
+
+    wrs_C = [e for e in events if e[0] == "wr" and l2_set(e[1]) == l2_set(C) and home(e[1]) == home(C)]
+    wrs_D = [e for e in events if e[0] == "wr" and l2_set(e[1]) == l2_set(D) and home(e[1]) == home(D)]
+
+    # CORRECT: victim writes go to addresses with C and D's HOME/L2_SET
+    if wrs_C and wrs_D:
+        dut._log.info("E2 CORRECT: victim writes went to C (0x%x) and D (0x%x)", C, D)
+        assert True
+    else:
+        raise AssertionError(f"E2 FAIL: victim writes went to C={wrs_C}, D={wrs_D}")

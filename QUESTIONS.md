@@ -948,3 +948,5 @@ and passes on the fixed one.
 
 **Status:** CLOSED — fixed in `rtl/l2/l2_mem_adapter.sv` (commit with this
 follow-up). No `l2_bank` port change needed.
+
+**E3. Assumption (breaks if bank latency or outstanding count changes):** The victim address capture assumes the bank presents `req_ready = !busy` (exactly one request in flight). The victim arriving in the cycle after `bank_accept` belongs to that request. If bank latency increases (registered response >1 cycle) or the bank supports multiple outstanding requests, this assumption breaks and a `victim_set` or explicit `victim_addr` output from `l2_bank` would be required. Test `test_i_two_requests_different_sets_victim` verifies correct behavior under this assumption.

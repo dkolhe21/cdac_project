@@ -12,7 +12,13 @@
 // Write path (dir -> REM): forwarded, no dir response.
 // Victim path: victim_* is valid for one cycle and is latched here; a dirty
 // victim is queued to the tap. The victim address is rebuilt from victim_tag
-// plus the set/home of the last bank write (see Q27).
+// plus the set/home of the bank-accepted request (captured at rem_accept).
+// *** ASSUMPTION: the bank presents req_ready = !busy, so exactly ONE request
+//     is in flight at the bank at any time. The victim that arrives in the
+//     cycle after rem_accept belongs to THAT request. If the bank latency
+//     changes (e.g., registered response with >1 cycle) or the bank supports
+//     multiple outstanding requests, this assumption breaks and a victim_set
+//     or explicit victim_addr output from l2_bank would be required. ***
 // Ordering: all pending tap writes drain before a fill read is issued, so a
 // victim write to address X always precedes a fill read of X.
 // Overflow: a dir request (or a WB) that does not fit raises a sticky ovf that
@@ -109,17 +115,18 @@ module l2_mem_adapter import tile_pkg::*; (
     logic                 cur_we;
     logic [LINE_BITS-1:0] fill_data;
     logic [ADDR_W-1:0]    last_wr_addr;
-    logic [ADDR_W-1:0]    rem_accept_addr;  // context captured at bank accept for victim
-    logic                 rem_accept_we;
+    logic [ADDR_W-1:0]    bank_accept_addr;  // context captured at bank accept (REM or TAP) for victim
 
     logic                 rsp_valid;
     logic [LINE_BITS-1:0] rsp_data;
 
-    wire rem_accept = rem_req_valid && rem_req_ready;
+    wire rem_accept  = rem_req_valid && rem_req_ready;
+    wire tap_accept  = tap_req_valid && tap_req_ready;
+    wire bank_accept = rem_accept | tap_accept;
 
     // Victim address rebuild: {addr[31:HOME_HI+1], home, set, addr[7:6], 0}
-    // Use the address captured at bank accept (rem_accept) for the victim
-    // that comes in the next cycle, not last_wr_addr which may be stale.
+    // Use the address captured at bank accept for the victim
+    // that comes in the next cycle.
     function automatic logic [ADDR_W-1:0] victim_addr_of(
         input logic [L2_ADDR_TAG_W-1:0] vtag,
         input logic [ADDR_W-1:0]        ctx
@@ -133,7 +140,7 @@ module l2_mem_adapter import tile_pkg::*; (
                           {OFFSET_W{1'b0}}};
     endfunction
 
-    wire [ADDR_W-1:0] victim_addr = victim_addr_of(victim_tag, rem_accept_addr);
+    wire [ADDR_W-1:0] victim_addr = victim_addr_of(victim_tag, bank_accept_addr);
 
     // ── WB push arbitration (victim first; dirty-hit WB is redundant) ───────
     logic                 wb_push;
@@ -185,23 +192,22 @@ module l2_mem_adapter import tile_pkg::*; (
     // ── sequential ──────────────────────────────────────────────────────────
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            q_wr             <= '0;
-            q_rd             <= '0;
-            q_cnt            <= '0;
-            wb_wr            <= '0;
-            wb_rd            <= '0;
-            wb_cnt           <= '0;
-            wb_busy          <= 1'b0;
-            state            <= S_IDLE;
-            cur_addr         <= '0;
-            cur_we           <= 1'b0;
-            fill_data        <= '0;
-            last_wr_addr     <= '0;
-            rem_accept_addr  <= '0;
-            rem_accept_we    <= 1'b0;
-            rsp_valid        <= 1'b0;
-            rsp_data         <= '0;
-            ovf              <= 1'b0;
+            q_wr            <= '0;
+            q_rd            <= '0;
+            q_cnt           <= '0;
+            wb_wr           <= '0;
+            wb_rd           <= '0;
+            wb_cnt          <= '0;
+            wb_busy         <= 1'b0;
+            state           <= S_IDLE;
+            cur_addr        <= '0;
+            cur_we          <= 1'b0;
+            fill_data       <= '0;
+            last_wr_addr    <= '0;
+            bank_accept_addr<= '0;
+            rsp_valid       <= 1'b0;
+            rsp_data        <= '0;
+            ovf             <= 1'b0;
         end else begin
             rsp_valid <= 1'b0;
 
@@ -216,13 +222,17 @@ module l2_mem_adapter import tile_pkg::*; (
 
             // pop to REM
             if (rem_accept) begin
-                cur_addr        <= q_addr[q_rd];
-                cur_we          <= q_we[q_rd];
-                rem_accept_addr <= q_addr[q_rd];
-                rem_accept_we   <= q_we[q_rd];
-                q_rd            <= q_rd + 1'b1;
-                state           <= S_REM_WAIT;
+                cur_addr         <= q_addr[q_rd];
+                cur_we           <= q_we[q_rd];
+                bank_accept_addr <= q_addr[q_rd];
+                q_rd             <= q_rd + 1'b1;
+                state            <= S_REM_WAIT;
                 if (q_we[q_rd]) last_wr_addr <= q_addr[q_rd];
+            end
+
+            // TAP accept (fill install)
+            if (tap_accept) begin
+                bank_accept_addr <= cur_addr;
             end
             q_cnt <= q_cnt + (dir_push ? 4'd1 : 4'd0) - (rem_accept ? 4'd1 : 4'd0);
 
