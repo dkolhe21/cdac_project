@@ -1,7 +1,8 @@
 // dir_ctrl.sv — Directory controller (WP Appendix B; §3.3 rules 1,3,4,7,9; §3.7 DTR)
 // Scaffold scope: ONE directory entry (one line) + messages serialised through a
-// depth-4 mailbox. Per-line entries land with §16.3. Bank eviction (DIR_EVICT) is
-// unreachable until the R3 bank port reports a miss (OI-7).
+// depth-4 mailbox. Per-line entries land with §16.3. DIR_EVICT (step 2.1) is
+// driven by the single-entry fill displacing the resident line; the bank->tap
+// store is deferred to step 2.2.
 `ifndef DIR_CTRL_SV
 `define DIR_CTRL_SV
 
@@ -57,6 +58,15 @@ module dir_ctrl import tile_pkg::*; #(
   logic [TILE_COUNT-1:0] inv_mask;  // INVs not yet transmitted (INV_WAIT)
   logic data_sent;            // DATA to requester already pushed
   logic serving;              // stable-state bank read serve in progress
+
+  // ── DIR_EVICT scaffold (step 2.1) ─────────────────────────────────────────
+  evict_sub_t evict_sub, evict_sub_d;
+  logic [ADDR_W-1:0]    v_addr, v_addr_d;        // victim line
+  logic [TILE_ID_W-1:0] v_owner, v_owner_d;      // victim owner
+  logic [TILE_COUNT-1:0] v_sharers, v_sharers_d; // outstanding INVACK mask
+  logic v_dirty, v_dirty_d;                      // victim bank line dirty
+  logic v_inv_sent, v_inv_sent_d;                // RECALL_OWNER INV issued
+  logic line_dirty, line_dirty_d;                // shadow of the resident bank dirty bit
 
   // ── TX engine ─────────────────────────────────────────────────────────────
   // ponytail: parallel arrays, not an array of structs — iverilog 13 mis-elaborates
@@ -176,6 +186,13 @@ module dir_ctrl import tile_pkg::*; #(
     inv_mask_d   = inv_mask;
     data_sent_d  = data_sent;
     serving_d    = serving;
+    evict_sub_d  = evict_sub;
+    v_addr_d     = v_addr;
+    v_owner_d    = v_owner;
+    v_sharers_d  = v_sharers;
+    v_dirty_d    = v_dirty;
+    v_inv_sent_d = v_inv_sent;
+    line_dirty_d = line_dirty;
     pop          = 1'b0;
 
     iss0_msg = MSG_RSVD0; iss0_dst = '0; iss0_addr = '0;
@@ -285,6 +302,7 @@ module dir_ctrl import tile_pkg::*; #(
           bank_req_wstrb    = {LINE_BITS/8{1'b1}};
           bank_req_source   = SRC_REMOTE;
           valid_d           = 1'b1;              // B10: forward write allocates line
+          line_dirty_d      = h_we;
           if (!data_sent) begin
             send(MSG_DATA, req_tile, dline, h_data, 1'b0,
                  (pending_op == POP_GETM));
@@ -300,6 +318,7 @@ module dir_ctrl import tile_pkg::*; #(
           bank_req_wstrb    = {LINE_BITS/8{1'b1}};
           bank_req_source   = SRC_REMOTE;
           valid_d           = 1'b1;              // B10: PUTM write allocates line
+          line_dirty_d      = 1'b1;
           sharers_d = sharers & ~(1 << h_src);
           send(MSG_PUTACK, h_src, h_addr, '0, 1'b0, 1'b0);
           if (!data_sent) begin
@@ -335,9 +354,134 @@ module dir_ctrl import tile_pkg::*; #(
         end
       end
     end
+    // ---- DIR_EVICT: resolve the victim, then return to the pending fill ----
+    else if (state == DIR_EVICT) begin
+      case (evict_sub)
+        EVICT_NONE: begin
+          valid_d      = 1'b0;          // B10: the only place Valid is cleared
+          line_dirty_d = 1'b0;
+          state_d      = DIR_MEM_WAIT;
+          phase_d      = 2'd0;
+          evict_sub_d  = EVICT_NONE;
+        end
+
+        EVICT_INV_SHARERS: begin
+          if (inv_mask != '0) begin
+            send(MSG_INV, low_tile(inv_mask), v_addr, '0, 1'b0, 1'b0);
+            inv_mask_d = inv_mask & (inv_mask - 1'b1);
+          end
+          if (!rxq_empty && h_addr == v_addr &&
+              (h_msg == MSG_INVACK || h_msg == MSG_PUTS || h_msg == MSG_PUTM)) begin
+            pop = 1'b1;
+            v_sharers_d = v_sharers & ~(1 << h_src);
+            if (h_msg == MSG_PUTM) begin
+              bank_req_valid    = 1'b1;
+              bank_req_is_write = 1'b1;
+              bank_req_dirty    = 1'b1;
+              bank_req_addr     = v_addr;
+              bank_req_wdata    = h_data;
+              bank_req_wstrb    = {LINE_BITS/8{1'b1}};
+              bank_req_source   = SRC_REMOTE;
+              v_dirty_d         = 1'b1;
+            end
+          end
+          if (inv_mask == '0 && v_sharers == '0) begin
+            if (v_dirty) begin
+              evict_sub_d = EVICT_WRITE_BACK;
+              phase_d     = 2'd0;
+            end else begin
+              valid_d      = 1'b0;
+              line_dirty_d = 1'b0;
+              state_d      = DIR_MEM_WAIT;
+              phase_d      = 2'd0;
+            end
+          end
+        end
+
+        EVICT_RECALL_OWNER: begin
+          if (!rxq_empty && h_src == v_owner && h_addr == v_addr &&
+              (h_msg == MSG_PUTM || h_msg == MSG_PUTS || h_msg == MSG_INVACK)) begin
+            pop = 1'b1;
+            if (h_msg == MSG_PUTM) begin
+              bank_req_valid    = 1'b1;
+              bank_req_is_write = 1'b1;
+              bank_req_dirty    = 1'b1;
+              bank_req_addr     = v_addr;
+              bank_req_wdata    = h_data;
+              bank_req_wstrb    = {LINE_BITS/8{1'b1}};
+              bank_req_source   = SRC_REMOTE;
+              v_dirty_d         = 1'b1;
+              evict_sub_d       = EVICT_WRITE_BACK;
+              phase_d           = 2'd0;
+            end else if (v_dirty) begin
+              evict_sub_d = EVICT_WRITE_BACK;
+              phase_d     = 2'd0;
+            end else begin
+              valid_d      = 1'b0;
+              line_dirty_d = 1'b0;
+              state_d      = DIR_MEM_WAIT;
+              phase_d      = 2'd0;
+            end
+          end else if (!v_inv_sent) begin
+            send(MSG_INV, v_owner, v_addr, '0, 1'b0, 1'b0);
+            v_inv_sent_d = 1'b1;
+          end
+        end
+
+        EVICT_WRITE_BACK: begin
+          if (phase == 2'd0) begin
+            bank_req_valid  = 1'b1;
+            bank_req_addr   = v_addr;
+            bank_req_source = SRC_REMOTE;
+            phase_d         = 2'd1;
+          end else if (bank_rsp_valid) begin
+            // bank -> tap store is Step 2.2; this read is the 2.1 scaffold hook
+            valid_d      = 1'b0;
+            line_dirty_d = 1'b0;
+            state_d      = DIR_MEM_WAIT;
+            phase_d      = 2'd0;
+            evict_sub_d  = EVICT_NONE;
+          end
+        end
+
+        default: begin
+          valid_d      = 1'b0;
+          line_dirty_d = 1'b0;
+          state_d      = DIR_MEM_WAIT;
+          phase_d      = 2'd0;
+        end
+      endcase
+    end
     // ---- stable states ----
     else if (!rxq_empty) begin
-      case (state)
+      if (valid && (h_msg == MSG_GETS || h_msg == MSG_GETM) && h_addr != dline) begin
+        // a fill displaces the single resident line: evict it before filling
+        pop          = 1'b1;
+        v_addr_d     = dline;
+        v_owner_d    = owner;
+        v_sharers_d  = sharers;
+        v_dirty_d    = line_dirty;
+        v_inv_sent_d = 1'b0;
+        inv_mask_d   = '0;
+        dline_d      = h_addr;
+        req_tile_d   = h_src;
+        if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
+        else                   pending_op_d = POP_GETS;
+        phase_d      = 2'd0;
+        data_sent_d  = 1'b0;
+        state_d      = DIR_EVICT;
+        if (state == DIR_E || state == DIR_M) begin
+          evict_sub_d = EVICT_RECALL_OWNER;
+        end else if (state == DIR_S && sharers != '0) begin
+          evict_sub_d = EVICT_INV_SHARERS;
+          inv_mask_d  = sharers;
+        end else if (line_dirty) begin
+          evict_sub_d = EVICT_WRITE_BACK;
+        end else begin
+          evict_sub_d = EVICT_NONE;
+        end
+      end else begin
+        case (state)
         DIR_I: begin
           pop = 1'b1;
           if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
@@ -358,6 +502,8 @@ module dir_ctrl import tile_pkg::*; #(
             bank_req_wstrb    = {LINE_BITS/8{1'b1}};
             bank_req_source   = SRC_REMOTE;
             valid_d           = 1'b1;              // B10: PUTM write allocates line
+            line_dirty_d      = 1'b1;
+            dline_d           = h_addr;
           end
           // PUTS / INVACK / UNBLOCK: stale, no state change
         end
@@ -433,6 +579,7 @@ module dir_ctrl import tile_pkg::*; #(
               sharers_d = '0;
               send(MSG_PUTACK, h_src, h_addr, '0, 1'b0, 1'b0);
               state_d   = DIR_I;
+              line_dirty_d = 1'b1;
               // valid_d NOT cleared: line stays resident (B10). Valid := 0 only on DIR_EVICT.
             end
           end
@@ -477,6 +624,7 @@ module dir_ctrl import tile_pkg::*; #(
               sharers_d = '0;
               send(MSG_PUTACK, h_src, h_addr, '0, 1'b0, 1'b0);
               state_d   = DIR_I;
+              line_dirty_d = 1'b1;
               // Valid stays 1: owner PUTM writes data INTO the bank (B10: line stays allocated)
             end
           end else if (h_msg == MSG_PUTS) begin
@@ -485,8 +633,9 @@ module dir_ctrl import tile_pkg::*; #(
           // INVACK / UNBLOCK: stale, no-op
         end
 
-        default: pop = 1'b1;                  // DIR_EVICT unreachable this round (OI-7)
-      endcase
+        default: pop = 1'b1;                  // unreachable: DIR_EVICT handled above
+        endcase
+      end
     end
   end
 
@@ -513,6 +662,13 @@ module dir_ctrl import tile_pkg::*; #(
       inv_mask   <= '0;
       data_sent  <= 1'b0;
       serving    <= 1'b0;
+      evict_sub  <= EVICT_NONE;
+      v_addr     <= '0;
+      v_owner    <= '0;
+      v_sharers  <= '0;
+      v_dirty    <= 1'b0;
+      v_inv_sent <= 1'b0;
+      line_dirty <= 1'b0;
       tx_wr <= '0; tx_rd <= '0; tx_cnt <= '0;
       tx_busy <= 1'b0; tx_flt <= '0; tx_len <= '0;
       tx_cur_msg <= MSG_RSVD0; tx_cur_dst <= '0; tx_cur_addr <= '0;
@@ -539,6 +695,13 @@ module dir_ctrl import tile_pkg::*; #(
       inv_mask   <= inv_mask_d;
       data_sent  <= data_sent_d;
       serving    <= serving_d;
+      evict_sub  <= evict_sub_d;
+      v_addr     <= v_addr_d;
+      v_owner    <= v_owner_d;
+      v_sharers  <= v_sharers_d;
+      v_dirty    <= v_dirty_d;
+      v_inv_sent <= v_inv_sent_d;
+      line_dirty <= line_dirty_d;
 
       // ---- TX queue + serializer ----
       if (tx_push_ok) begin
