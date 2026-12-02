@@ -109,6 +109,8 @@ module l2_mem_adapter import tile_pkg::*; (
     logic                 cur_we;
     logic [LINE_BITS-1:0] fill_data;
     logic [ADDR_W-1:0]    last_wr_addr;
+    logic [ADDR_W-1:0]    rem_accept_addr;  // context captured at bank accept for victim
+    logic                 rem_accept_we;
 
     logic                 rsp_valid;
     logic [LINE_BITS-1:0] rsp_data;
@@ -116,6 +118,8 @@ module l2_mem_adapter import tile_pkg::*; (
     wire rem_accept = rem_req_valid && rem_req_ready;
 
     // Victim address rebuild: {addr[31:HOME_HI+1], home, set, addr[7:6], 0}
+    // Use the address captured at bank accept (rem_accept) for the victim
+    // that comes in the next cycle, not last_wr_addr which may be stale.
     function automatic logic [ADDR_W-1:0] victim_addr_of(
         input logic [L2_ADDR_TAG_W-1:0] vtag,
         input logic [ADDR_W-1:0]        ctx
@@ -129,7 +133,7 @@ module l2_mem_adapter import tile_pkg::*; (
                           {OFFSET_W{1'b0}}};
     endfunction
 
-    wire [ADDR_W-1:0] victim_addr = victim_addr_of(victim_tag, last_wr_addr);
+    wire [ADDR_W-1:0] victim_addr = victim_addr_of(victim_tag, rem_accept_addr);
 
     // ── WB push arbitration (victim first; dirty-hit WB is redundant) ───────
     logic                 wb_push;
@@ -181,21 +185,23 @@ module l2_mem_adapter import tile_pkg::*; (
     // ── sequential ──────────────────────────────────────────────────────────
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            q_wr         <= '0;
-            q_rd         <= '0;
-            q_cnt        <= '0;
-            wb_wr        <= '0;
-            wb_rd        <= '0;
-            wb_cnt       <= '0;
-            wb_busy      <= 1'b0;
-            state        <= S_IDLE;
-            cur_addr     <= '0;
-            cur_we       <= 1'b0;
-            fill_data    <= '0;
-            last_wr_addr <= '0;
-            rsp_valid    <= 1'b0;
-            rsp_data     <= '0;
-            ovf          <= 1'b0;
+            q_wr             <= '0;
+            q_rd             <= '0;
+            q_cnt            <= '0;
+            wb_wr            <= '0;
+            wb_rd            <= '0;
+            wb_cnt           <= '0;
+            wb_busy          <= 1'b0;
+            state            <= S_IDLE;
+            cur_addr         <= '0;
+            cur_we           <= 1'b0;
+            fill_data        <= '0;
+            last_wr_addr     <= '0;
+            rem_accept_addr  <= '0;
+            rem_accept_we    <= 1'b0;
+            rsp_valid        <= 1'b0;
+            rsp_data         <= '0;
+            ovf              <= 1'b0;
         end else begin
             rsp_valid <= 1'b0;
 
@@ -210,10 +216,12 @@ module l2_mem_adapter import tile_pkg::*; (
 
             // pop to REM
             if (rem_accept) begin
-                cur_addr  <= q_addr[q_rd];
-                cur_we    <= q_we[q_rd];
-                q_rd      <= q_rd + 1'b1;
-                state     <= S_REM_WAIT;
+                cur_addr        <= q_addr[q_rd];
+                cur_we          <= q_we[q_rd];
+                rem_accept_addr <= q_addr[q_rd];
+                rem_accept_we   <= q_we[q_rd];
+                q_rd            <= q_rd + 1'b1;
+                state           <= S_REM_WAIT;
                 if (q_we[q_rd]) last_wr_addr <= q_addr[q_rd];
             end
             q_cnt <= q_cnt + (dir_push ? 4'd1 : 4'd0) - (rem_accept ? 4'd1 : 4'd0);

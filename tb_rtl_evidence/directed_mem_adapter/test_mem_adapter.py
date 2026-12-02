@@ -254,42 +254,58 @@ async def test_g_burst_overflow_sticky(dut):
 
 @cocotb.test()
 async def test_h_victim_addr_rebuild_context(dut):
-    """Q27: victim address rebuild uses last_wr_addr context.
-    Write to set A, then immediately pulse victim for set B.
-    The victim write should go to B's address, but with the current
-    single-entry directory approximation it incorrectly goes to A's
-    address (using A's home/set bits). This test documents the limit.
+    """Q27: victim address rebuild must use the in-flight entry's context,
+    not last_wr_addr. Write to set A (0x1000), then fill-miss read to set B
+    (0x1080) which evicts a dirty line. The victim write must go to B's
+    address, not A's.
     """
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
     events = []
     cocotb.start_soon(monitor(dut, events))
 
-    # 1. Write to address A (set 0, e.g., 0x1000)
+    # 1. Write to address A (set 0: 0x1000) - makes it dirty
     A = 0x1000
     await dir_write(dut, A, 0xAAAA, dirty=1)
     await ClockCycles(dut.clk, 2)
 
-    # 2. Immediately pulse a victim for address B (different set, e.g., 0x1040)
-    #    B has same tag bits but different set bits
-    B = 0x1040
+    # 2. Fill-miss read to address B (set 1: 0x1080) - same upper tag, different L2 set
+    #    This will be a bank miss, tap read, then tap write install which evicts
+    #    the dirty line in set 1. The victim should be from set B.
+    B = 0x1080  # set 1 (0x1080 has L2 set = 1)
+    await preload(dut, B, 0xBBBB)  # preload memory so fill gets data
+    dut.cfg_hit.value = 0
+    dut.cfg_dirty.value = 0
+    dut.cfg_delay.value = 2
+    read_task = cocotb.start_soon(dir_read(dut, B))
+
+    # Wait for the tap install (tap_req_valid) which is the bank write that causes eviction
+    for _ in range(200):
+        await RisingEdge(dut.clk)
+        if int(dut.tap_req_valid.value) == 1 and int(dut.tap_req_ready.value) == 1:
+            break
+    else:
+        raise AssertionError("tap install never happened")
+
+    # Next cycle: bank presents victim for the tap write's set (B)
+    await RisingEdge(dut.clk)
+    await FallingEdge(dut.clk)
     await pulse_victim(dut, 1, tag(B), 0xF00D)
 
+    await read_task
     await ClockCycles(dut.clk, 3)
 
-    # The victim write should go to B, but the adapter uses last_wr_addr (A)
-    # so it incorrectly writes to A's address. This is the Q27 limit.
+    # The victim write must go to B's address (set 1), NOT A's address (set 0)
     wrs_A = [e for e in events if e[0] == "wr" and e[1] == A]
     wrs_B = [e for e in events if e[0] == "wr" and e[1] == B]
 
-    # Current behaviour: write goes to A (incorrect), NOT B
-    # When directory array lands (P3.2), this must be fixed.
-    if wrs_A and not wrs_B:
-        dut._log.warning("Q27 LIMIT: victim write went to A (0x%x) instead of B (0x%x)",
-                         A, B)
-        assert True  # documented limit, not a failure
-    elif wrs_B and not wrs_A:
-        dut._log.info("Q27 FIXED: victim write correctly went to B")
+    # CORRECT behavior: victim write goes to B
+    if wrs_B and not wrs_A:
+        dut._log.info("Q27 CORRECT: victim write went to B (0x%x)", B)
         assert True
+    elif wrs_A and not wrs_B:
+        dut._log.error("Q27 DEFECT: victim write went to A (0x%x) instead of B (0x%x)",
+                       A, B)
+        assert False, "victim write went to wrong address"
     else:
         raise AssertionError(f"unexpected victim write pattern: A={wrs_A}, B={wrs_B}")
