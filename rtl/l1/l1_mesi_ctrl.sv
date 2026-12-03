@@ -1,7 +1,18 @@
 // l1_mesi_ctrl.sv — L1 MESI controller (WP Appendix A; §3.3 rules 2,5,6,8,9,10; rulings B2, B6)
-// Scaffold scope: ONE line slot per tile + victim registers for the conflict-eviction
-// sub-step (B2). The 4x4 array + tree-PLRU land with §16.3; 9-flit packetisation is
-// folded in here until nic.sv lands (WP §3.1 block 5).
+//
+// Step 3.1.1 replaces the one-line scaffold with a 4-set x 4-way array: per way
+// {valid, tag, dirty} plus the MESI state and the line data, with tree-PLRU
+// victim selection. The tree encoding is the one l2_bank uses
+// (rtl/l2/l2_bank.sv:82-116), so the design carries exactly one replacement
+// policy. The array lives in this file (not a separate l1_array.sv) because the
+// formal harnesses (tb_rtl_evidence/sby_k64, college_formal/) and the lint gate
+// (lint/coding_rules.json) compile l1_mesi_ctrl.sv as one unit.
+//
+// The 9-state MESI FSM is unchanged (I, S, E, M + IS_D, IM_D, SM_D, MI_A,
+// EI_A). `state` and `data_q` are the comb views of the current line
+// (way_state[cur_set][cur_way] / way_data[cur_set][cur_way]); the FSM writes
+// the current way directly, so a context switch is only a change of
+// (cur_set, cur_way).
 `ifndef L1_MESI_CTRL_SV
 `define L1_MESI_CTRL_SV
 
@@ -50,11 +61,25 @@ module l1_mesi_ctrl import tile_pkg::*; (
 );
 
   // ── protocol state ────────────────────────────────────────────────────────
-  l1_state_t state, vic_state;
+  localparam int WAY_W = $clog2(L1_WAYS);      // 2 bits per way index
+  l1_state_t state;                            // comb view of the current way
   logic [ADDR_W-1:0] addr_q, vic_addr;
-  logic [LINE_BITS-1:0] data_q, wdata_q;
+  logic [LINE_BITS-1:0] data_q;                // comb view of the current way
+  logic [LINE_BITS-1:0] wdata_q;
   logic vic_valid;        // conflict victim captured, release in flight (B2 sub-step)
   logic evict_pend;       // victim release awaits PUTACK (M/E victim; S needs no ack)
+  l1_state_t vic_state;
+
+  // ── L1 array: 4 sets x 4 ways, per-way {valid, tag, dirty} + tree-PLRU ────
+  logic                 way_valid [L1_SETS][L1_WAYS];
+  logic [L1_TAG_W-1:0]  way_tag   [L1_SETS][L1_WAYS];
+  logic                 way_dirty [L1_SETS][L1_WAYS];
+  l1_state_t            way_state [L1_SETS][L1_WAYS];
+  logic [LINE_BITS-1:0] way_data  [L1_SETS][L1_WAYS];
+  logic [PLRU_BITS-1:0] plru      [L1_SETS];
+
+  logic [L1_SET_W-1:0]  cur_set;    // the current line's set
+  logic [WAY_W-1:0]     cur_way;    // the current line's way
 
   // ── TX engine: message queue + 9-flit serializer ──────────────────────────
   // ponytail: parallel arrays, not an array of structs — iverilog 13 mis-elaborates
@@ -154,6 +179,120 @@ module l1_mesi_ctrl import tile_pkg::*; (
     end
   endtask
 
+  // ── tree-PLRU (same encoding as rtl/l2/l2_bank.sv:82-116) ─────────────────
+  // Encoding (3 bits/set): bit2 = root, bit1 = {0,1} child, bit0 = {2,3} child.
+  // root 1 -> the LRU subtree is {2,3}; root 0 -> the LRU subtree is {0,1}.
+  // child 1 -> the higher-numbered way is LRU; child 0 -> the lower one is.
+  function automatic logic [PLRU_BITS-1:0] plru_mru(
+      input logic [PLRU_BITS-1:0] cur, input logic [WAY_W-1:0] way);
+    plru_mru = cur;
+    case (way)
+      WAY_W'(0): begin
+        plru_mru[PLRU_BITS-1] = 1'b1;   // LRU subtree {2,3}
+        plru_mru[1]           = 1'b1;   // way 1 LRU inside {0,1}
+      end
+      WAY_W'(1): begin
+        plru_mru[PLRU_BITS-1] = 1'b1;
+        plru_mru[1]           = 1'b0;   // way 0 LRU inside {0,1}
+      end
+      WAY_W'(2): begin
+        plru_mru[PLRU_BITS-1] = 1'b0;   // LRU subtree {0,1}
+        plru_mru[0]           = 1'b1;   // way 3 LRU inside {2,3}
+      end
+      default: begin
+        plru_mru[PLRU_BITS-1] = 1'b0;
+        plru_mru[0]           = 1'b0;   // way 2 LRU inside {2,3}
+      end
+    endcase
+  endfunction
+
+  // ── array lookups ─────────────────────────────────────────────────────────
+  logic [L1_SET_W-1:0] ca_set;
+  logic [L1_TAG_W-1:0] ca_tag;
+  assign ca_set = core_req_addr[L1_SET_HI:L1_SET_LO];
+  assign ca_tag = core_req_addr[ADDR_W-1:L1_SET_HI+1];
+
+  logic               ca_hit;
+  logic [WAY_W-1:0]  ca_way;
+  l1_state_t          ca_st;
+  logic               ca_dirty;
+
+  always_comb begin
+    ca_hit   = 1'b0;
+    ca_way   = '0;
+    ca_st    = L1_I;
+    ca_dirty = 1'b0;
+    for (int w = 0; w < L1_WAYS; w++) begin
+      if (!ca_hit && way_valid[ca_set][w] && way_tag[ca_set][w] == ca_tag) begin
+        ca_hit   = 1'b1;
+        ca_way   = WAY_W'(w);
+        ca_st    = way_state[ca_set][w];
+        ca_dirty = way_dirty[ca_set][w];
+      end
+    end
+  end
+
+  logic [L1_SET_W-1:0] rx_set;
+  logic [L1_TAG_W-1:0] rx_tag;
+  assign rx_set = rx_addr[L1_SET_HI:L1_SET_LO];
+  assign rx_tag = rx_addr[ADDR_W-1:L1_SET_HI+1];
+
+  logic               rx_hit;
+  logic [WAY_W-1:0]  rx_way;
+  l1_state_t          rx_st;
+  logic               rx_dirty;
+  logic               rx_other;     // resident in a way that is not the current line
+
+  always_comb begin
+    rx_hit   = 1'b0;
+    rx_way   = '0;
+    rx_st    = L1_I;
+    rx_dirty = 1'b0;
+    for (int w = 0; w < L1_WAYS; w++) begin
+      if (!rx_hit && way_valid[rx_set][w] && way_tag[rx_set][w] == rx_tag) begin
+        rx_hit   = 1'b1;
+        rx_way   = WAY_W'(w);
+        rx_st    = way_state[rx_set][w];
+        rx_dirty = way_dirty[rx_set][w];
+      end
+    end
+    rx_other = rx_hit && !((rx_set == cur_set) && (rx_way == cur_way));
+  end
+
+  // ── miss allocation: a free way, else the PLRU victim ─────────────────────
+  logic               miss_free;
+  logic [WAY_W-1:0]  miss_way;
+  l1_state_t          vic_st;
+  logic [ADDR_W-1:0] vic_ad;
+  logic [LINE_BITS-1:0] vic_dat;
+  logic               vic_defer;     // the victim waits for a PUTACK (E or M)
+
+  always_comb begin
+    miss_free = 1'b0;
+    miss_way  = '0;
+    for (int w = 0; w < L1_WAYS; w++) begin
+      if (!miss_free && !way_valid[ca_set][w]) begin
+        miss_free = 1'b1;
+        miss_way  = WAY_W'(w);
+      end
+    end
+    if (!miss_free) begin
+      // the PLRU victim of the set (l2_bank encoding)
+      if (plru[ca_set][PLRU_BITS-1]) miss_way = plru[ca_set][0] ? WAY_W'(3) : WAY_W'(2);
+      else                            miss_way = plru[ca_set][1] ? WAY_W'(1) : WAY_W'(0);
+    end
+    // the victim's state and data: the current line keeps its register copy
+    if (miss_way == cur_way && ca_set == cur_set) begin
+      vic_st  = state;
+      vic_dat = data_q;
+    end else begin
+      vic_st  = way_state[ca_set][miss_way];
+      vic_dat = way_data[ca_set][miss_way];
+    end
+    vic_ad   = {way_tag[ca_set][miss_way], ca_set, {OFFSET_W{1'b0}}};
+    vic_defer = !miss_free && ((vic_st == L1_E) || (vic_st == L1_M));
+  end
+
   // ── combinational decision tree ───────────────────────────────────────────
   // Priority: core_evict > RX dispatch > core request.
   // evict-first makes the F6/F7 evict-during-forward race deterministic: a FWD
@@ -163,12 +302,9 @@ module l1_mesi_ctrl import tile_pkg::*; (
   logic core_accept;                  // core request accepted this cycle
   logic data_install;                 // DATA completing a miss this cycle
   logic [ADDR_W-1:0] ca;              // core address, line-aligned
-  logic hit, conflict;
 
   always_comb begin
     ca         = line_of(core_req_addr);
-    hit        = 1'b0;
-    conflict   = 1'b0;
     iss0_msg   = MSG_RSVD0;
     iss0_addr  = '0;
     iss0_data  = '0;
@@ -183,11 +319,6 @@ module l1_mesi_ctrl import tile_pkg::*; (
     dispatch   = 1'b0;
     core_accept= 1'b0;
     data_install = 1'b0;
-
-    if (is_stable(state)) begin
-      hit      = (addr_q == ca);
-      conflict = (addr_q != ca);
-    end
 
     // ---- 1. proactive eviction (highest priority; F6/F7 race) ----
     if (core_evict_valid && is_stable(state) && !vic_valid) begin
@@ -216,6 +347,8 @@ module l1_mesi_ctrl import tile_pkg::*; (
             send(MSG_DATAFWD, addr_q, data_q, 1'b1, 1'b0);  // dirty
           else if (state == L1_S && rx_addr == addr_q)
             send(MSG_DATAFWD, addr_q, data_q, 1'b0, 1'b0);  // defensive: see R5
+          else if (rx_other && (rx_st == L1_E || rx_st == L1_M || rx_st == L1_S))
+            send(MSG_DATAFWD, rx_addr, way_data[rx_set][rx_way], rx_st == L1_M, 1'b0);
           else
             send(MSG_INVACK, rx_addr, '0, 1'b0, 1'b0);      // I / EI_A / MI_A / transient
         end
@@ -227,6 +360,8 @@ module l1_mesi_ctrl import tile_pkg::*; (
             send(MSG_DATAFWD, addr_q, data_q, 1'b1, 1'b0);
           else if (state == L1_S && rx_addr == addr_q)
             send(MSG_DATAFWD, addr_q, data_q, 1'b0, 1'b0);  // defensive: see R5
+          else if (rx_other && (rx_st == L1_E || rx_st == L1_M || rx_st == L1_S))
+            send(MSG_DATAFWD, rx_addr, way_data[rx_set][rx_way], rx_st == L1_M, 1'b0);
           else
             send(MSG_INVACK, rx_addr, '0, 1'b0, 1'b0);
         end
@@ -235,6 +370,8 @@ module l1_mesi_ctrl import tile_pkg::*; (
           // M: PUTM then INVACK (two flit streams, order preserved in the queue)
           if (state == L1_M && rx_addr == addr_q)
             send(MSG_PUTM, addr_q, data_q, 1'b1, 1'b0);
+          else if (rx_other && rx_st == L1_M)
+            send(MSG_PUTM, rx_addr, way_data[rx_set][rx_way], 1'b1, 1'b0);
           send(MSG_INVACK, rx_addr, '0, 1'b0, 1'b0);
         end
 
@@ -250,23 +387,31 @@ module l1_mesi_ctrl import tile_pkg::*; (
         default: ;   // UNBLOCK etc. are directory-side events; ignore at the L1
       endcase
     end
-    // ---- 3. core request (stable states only; one outstanding line per tile) ----
+    // ---- 3. core request (stable states only) ----
     else if (core_req_valid && is_stable(state)) begin
       core_accept = 1'b1;
-      if (state == L1_I) begin
-        if (core_req_is_write) send(MSG_GETM, ca, '0, 1'b0, 1'b0);
-        else                   send(MSG_GETS, ca, '0, 1'b0, 1'b0);
-      end else if (hit) begin
-        if (core_req_is_write && state == L1_S)
-          send(MSG_GETM, addr_q, '0, 1'b0, 1'b0);           // S store hit -> SM_D
-        // read hit / E or M write hit: no message
+      if (ca_hit) begin
+        if ((ca_set == cur_set) && (ca_way == cur_way)) begin
+          // the current line: a read hit, or a write hit
+          if (core_req_is_write && state == L1_S)
+            send(MSG_GETM, addr_q, '0, 1'b0, 1'b0);           // S store hit -> SM_D
+          // read hit / E or M write hit: no message
+        end else begin
+          // another resident way of the array: the FSM switches to it
+          if (core_req_is_write && ca_st == L1_S)
+            send(MSG_GETM, ca, '0, 1'b0, 1'b0);               // S store hit -> SM_D
+        end
       end else begin
-        // B2 conflict eviction: release the victim before the miss request
-        case (state)
-          L1_M:    send(MSG_PUTM, addr_q, data_q, 1'b1, 1'b0);
-          default: send(MSG_PUTS, addr_q, '0, 1'b0, 1'b0);   // E or S victim
-        endcase
-        if (state == L1_S) begin                            // S victim needs no PUTACK
+        // miss: allocate a way in the address's set (a free way, else the PLRU
+        // victim). A victim is released first (B2); an E/M victim waits for the
+        // PUTACK, so the miss request is deferred to the PUTACK row above.
+        if (!miss_free) begin
+          case (vic_st)
+            L1_M:    send(MSG_PUTM, vic_ad, vic_dat, 1'b1, 1'b0);
+            default: send(MSG_PUTS, vic_ad, '0, 1'b0, 1'b0);   // E waits PUTACK, S does not
+          endcase
+        end
+        if (!vic_defer) begin
           if (core_req_is_write) send(MSG_GETM, ca, '0, 1'b0, 1'b0);
           else                   send(MSG_GETS, ca, '0, 1'b0, 1'b0);
         end
@@ -284,16 +429,18 @@ module l1_mesi_ctrl import tile_pkg::*; (
   assign tx_push_ok = (iss_n != 2'd0) && ({1'b0, iss_n} <= tx_free);
 
   // ── sequential state update ───────────────────────────────────────────────
+  integer rs;
+  integer rw;
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      state       <= L1_I;
       addr_q      <= '0;
-      data_q      <= '0;
       wdata_q     <= '0;
       vic_valid   <= 1'b0;
       vic_state   <= L1_I;
       vic_addr    <= '0;
       evict_pend  <= 1'b0;
+      cur_set     <= '0;
+      cur_way     <= '0;
       core_rsp_valid <= 1'b0;
       core_rsp_rdata <= '0;
       abort_o     <= 1'b0;
@@ -313,6 +460,16 @@ module l1_mesi_ctrl import tile_pkg::*; (
       rx_we <= 1'b0; rx_excl <= 1'b0; rx_line <= '0;
       rx_oflow_o <= 1'b0;
       tx_oflow_o <= 1'b0;
+      for (rs = 0; rs < L1_SETS; rs = rs + 1) begin
+        plru[rs] <= '0;
+        for (rw = 0; rw < L1_WAYS; rw = rw + 1) begin
+          way_valid[rs][rw] <= 1'b0;
+          way_tag[rs][rw]   <= '0;
+          way_dirty[rs][rw] <= 1'b0;
+          way_state[rs][rw] <= L1_I;
+          way_data[rs][rw]  <= '0;
+        end
+      end
     end else begin
       core_rsp_valid <= 1'b0;
       abort_o        <= 1'b0;
@@ -407,24 +564,32 @@ module l1_mesi_ctrl import tile_pkg::*; (
         case (rx_msg)
           MSG_DATA: begin
             if (data_install) begin
+              // the line becomes resident in the current way
+              way_valid[cur_set][cur_way] <= 1'b1;
+              way_tag[cur_set][cur_way]   <= addr_q[ADDR_W-1:L1_SET_HI+1];
+              plru[cur_set] <= plru_mru(plru[cur_set], cur_way);   // the fill is MRU
               if (state == L1_IS_D) begin
-                data_q  <= rx_line;
-                if (rx_excl) state <= L1_E; else state <= L1_S;
+                way_data[cur_set][cur_way]  <= rx_line;
+                way_state[cur_set][cur_way] <= l1_state_t'(rx_excl ? L1_E : L1_S);
+                way_dirty[cur_set][cur_way] <= 1'b0;
                 core_rsp_rdata <= rx_line;
                 core_rsp_valid <= 1'b1;
               end else if (state == L1_IM_D) begin
-                data_q  <= rx_excl ? wdata_q : rx_line;
-                if (rx_excl) state <= L1_M; else state <= L1_S;
+                way_data[cur_set][cur_way]  <= rx_excl ? wdata_q : rx_line;
+                way_state[cur_set][cur_way] <= l1_state_t'(rx_excl ? L1_M : L1_S);
+                way_dirty[cur_set][cur_way] <= rx_excl;
                 core_rsp_rdata <= rx_excl ? wdata_q : rx_line;
                 core_rsp_valid <= 1'b1;
               end else begin                                   // L1_SM_D
                 if (rx_excl) begin
-                  data_q  <= wdata_q;
-                  state   <= L1_M;
+                  way_data[cur_set][cur_way]  <= wdata_q;
+                  way_state[cur_set][cur_way] <= L1_M;
+                  way_dirty[cur_set][cur_way] <= 1'b1;
                   core_rsp_rdata <= wdata_q;
                 end else begin
-                  data_q  <= rx_line;                          // defensive: not granted
-                  state   <= L1_S;
+                  way_data[cur_set][cur_way]  <= rx_line;     // defensive: not granted
+                  way_state[cur_set][cur_way] <= L1_S;
+                  way_dirty[cur_set][cur_way] <= 1'b0;
                   core_rsp_rdata <= rx_line;
                 end
                 core_rsp_valid <= 1'b1;
@@ -436,37 +601,54 @@ module l1_mesi_ctrl import tile_pkg::*; (
 
           MSG_FWD_GETS: begin
             if ((state == L1_E || state == L1_M) && rx_addr == addr_q)
-              state <= L1_S;
+              way_state[cur_set][cur_way] <= L1_S;
+            else if (rx_other && (rx_st == L1_E || rx_st == L1_M))
+              way_state[rx_set][rx_way] <= L1_S;   // downgrade the other way
           end
 
           MSG_FWD_GETM: begin
             if ((state == L1_E || state == L1_M) && rx_addr == addr_q) begin
-              state     <= L1_I;          // ownership transfer
+              way_state[cur_set][cur_way] <= L1_I;       // ownership transfer
+              way_valid[cur_set][cur_way] <= 1'b0;
+              way_dirty[cur_set][cur_way] <= 1'b0;
               vic_valid <= 1'b0;
+            end else if (rx_other) begin
+              way_state[rx_set][rx_way] <= L1_I;
+              way_valid[rx_set][rx_way] <= 1'b0;
+              way_dirty[rx_set][rx_way] <= 1'b0;
             end
           end
 
           MSG_INV: begin
-            if (rx_addr == addr_q && is_held(state))
-              state <= L1_I;
-            else if (rx_addr == addr_q && is_miss(state)) begin
+            if (rx_addr == addr_q && is_held(state)) begin
+              way_state[cur_set][cur_way] <= L1_I;
+              way_valid[cur_set][cur_way] <= 1'b0;
+              way_dirty[cur_set][cur_way] <= 1'b0;
+            end else if (rx_addr == addr_q && is_miss(state)) begin
               // ruling B6 (Appendix A abort row: IS_D/IM_D/SM_D --INV--> same
               // state): the same-line INV aborts the outstanding miss. The
               // copy is invalidated now (SM_D still held S), the miss request
               // already at the directory stands, and the parked access
               // (addr_q/wdata_q) is re-driven when DATA re-acquires the line.
               // INVACK (VC2) is issued combinationally above — never deferred.
-              data_q  <= '0;
+              way_data[cur_set][cur_way]  <= '0;
               abort_o <= 1'b1;
+            end else if (rx_other) begin
+              way_state[rx_set][rx_way] <= L1_I;
+              way_valid[rx_set][rx_way] <= 1'b0;
+              way_dirty[rx_set][rx_way] <= 1'b0;
             end
           end
 
           MSG_PUTACK: begin
             if ((state == L1_EI_A || state == L1_MI_A) && rx_addr == addr_q) begin
-              state     <= L1_I;          // release the way
+              way_state[cur_set][cur_way] <= L1_I;          // release the way
+              way_valid[cur_set][cur_way] <= 1'b0;
+              way_dirty[cur_set][cur_way] <= 1'b0;
               vic_valid <= 1'b0;
             end else if (evict_pend && rx_addr == vic_addr) begin
               evict_pend <= 1'b0;         // B2 release done; GET issued in comb
+              way_dirty[cur_set][cur_way] <= 1'b0;   // the victim was written back
             end
           end
 
@@ -476,45 +658,85 @@ module l1_mesi_ctrl import tile_pkg::*; (
 
       // ---- core request side effects ----
       if (core_accept) begin
-        if (state == L1_I) begin
-          addr_q    <= ca;
-          wdata_q   <= core_req_wdata;
-          if (core_req_is_write) state <= L1_IM_D; else state <= L1_IS_D;
-          vic_valid <= 1'b0;
-        end else if (hit) begin
-          if (core_req_is_write) begin
-            if (state == L1_S) begin
-              wdata_q <= core_req_wdata;
-              state   <= L1_SM_D;       // GETM issued in comb
+        if (ca_hit) begin
+          if ((ca_set == cur_set) && (ca_way == cur_way)) begin
+            // the current line
+            if (core_req_is_write) begin
+              if (state == L1_S) begin
+                wdata_q <= core_req_wdata;
+                way_state[cur_set][cur_way] <= L1_SM_D;   // GETM issued in comb
+              end else begin
+                wdata_q <= core_req_wdata;
+                way_data[cur_set][cur_way]  <= core_req_wdata;
+                way_state[cur_set][cur_way] <= L1_M;      // E -> M silent upgrade; M write in place
+                way_dirty[cur_set][cur_way] <= 1'b1;
+                core_rsp_rdata <= core_req_wdata;
+                core_rsp_valid <= 1'b1;
+              end
             end else begin
-              wdata_q <= core_req_wdata;
-              data_q  <= core_req_wdata;
-              state   <= L1_M;          // E -> M silent upgrade; M write in place
-              core_rsp_rdata <= core_req_wdata;
+              core_rsp_rdata <= data_q;
               core_rsp_valid <= 1'b1;
             end
           end else begin
-            core_rsp_rdata <= data_q;
-            core_rsp_valid <= 1'b1;
+            // switch to the resident way and apply the access there
+            cur_set <= ca_set;
+            cur_way <= ca_way;
+            addr_q  <= ca;
+            if (core_req_is_write) begin
+              wdata_q <= core_req_wdata;
+              if (ca_st == L1_S) begin
+                way_state[ca_set][ca_way] <= L1_SM_D;     // GETM issued in comb
+              end else begin
+                way_data[ca_set][ca_way]  <= core_req_wdata;
+                way_state[ca_set][ca_way] <= L1_M;
+                way_dirty[ca_set][ca_way] <= 1'b1;
+                core_rsp_rdata <= core_req_wdata;
+                core_rsp_valid <= 1'b1;
+              end
+            end else begin
+              core_rsp_rdata <= way_data[ca_set][ca_way];
+              core_rsp_valid <= 1'b1;
+            end
+            plru[ca_set] <= plru_mru(plru[ca_set], ca_way);   // the access is MRU
           end
-        end else begin                  // conflict (B2)
-          vic_valid  <= 1'b1;
-          vic_state  <= state;
-          vic_addr   <= addr_q;
-          addr_q     <= ca;
-          wdata_q    <= core_req_wdata;
-          if (core_req_is_write) state <= L1_IM_D; else state <= L1_IS_D;
-          evict_pend <= (state != L1_S);   // S victim: no PUTACK wait (rule 9)
+        end else begin                  // miss: allocate a way
+          addr_q  <= ca;
+          wdata_q <= core_req_wdata;
+          cur_set <= ca_set;
+          cur_way <= miss_way;
+          if (core_req_is_write) way_state[ca_set][miss_way] <= L1_IM_D;
+          else                   way_state[ca_set][miss_way] <= L1_IS_D;
+          if (!miss_free) begin
+            // the PLRU victim is released (B2): the way is freed now for an S
+            // victim, after the PUTACK for an E/M victim
+            vic_valid  <= 1'b1;
+            vic_state  <= vic_st;
+            vic_addr   <= vic_ad;
+            evict_pend <= vic_defer;
+            if (!vic_defer) begin
+              way_valid[ca_set][miss_way] <= 1'b0;
+              way_dirty[ca_set][miss_way] <= 1'b0;
+            end
+          end
         end
       end
 
       // ---- proactive eviction side effects ----
       if (core_evict_valid && is_held(state) && !vic_valid) begin
-        if (state == L1_S)      state <= L1_I;      // no ack
-        else if (state == L1_E) state <= L1_EI_A;
-        else                    state <= L1_MI_A;
+        if (state == L1_S) begin
+          way_state[cur_set][cur_way] <= L1_I;      // no ack
+          way_valid[cur_set][cur_way] <= 1'b0;
+          way_dirty[cur_set][cur_way] <= 1'b0;
+        end else if (state == L1_E) way_state[cur_set][cur_way] <= L1_EI_A;
+        else                          way_state[cur_set][cur_way] <= L1_MI_A;
       end
     end
+  end
+
+  // ── the current line's state and data (comb views) ────────────────────────
+  always_comb begin
+    state = way_state[cur_set][cur_way];
+    data_q = way_data[cur_set][cur_way];
   end
 
   // ── RX publish detector (pure comb of flit stream + FSM) ──────────────────
