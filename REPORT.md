@@ -6267,15 +6267,24 @@ one-line-per-entry form; the file keeps growing from here.
 
 | ruling | files changed | notes |
 |---|---|---|
-| R-A | `rtl/directory/dir_ctrl.sv`, `rtl/FROZEN.md5`, `REPORT.md` | the new `rx_vc_occ_o` port + the occupancy assigns + the rebuilt frozen hash + the ruling note. Expected set was `dir_ctrl.sv + FROZEN.md5`; `REPORT.md` carries the note the ruling explicitly asked for. |
-| R-B | `rtl/directory/dir_ctrl.sv`, `rtl/FROZEN.md5`, `tb_rtl_evidence/sby_k64/sva_l1_dir.sv`, `QUESTIONS.md`, `REPORT.md` | the DATAFWD guard + `$error` in `dir_ctrl` (the **receiver** - `l1_mesi_ctrl.sv` is NOT touched), the SVA `A_DATAFWD_SINGLE`, the Q29 confirmation + sign-off, the rebuilt frozen hash, the ruling note. Expected set was `sva_l1_dir.sv + dir_ctrl.sv + QUESTIONS.md`; `FROZEN.md5` follows the `dir_ctrl` change and `REPORT.md` carries the note. |
+| R-A | `rtl/directory/dir_ctrl.sv`, `rtl/FROZEN.md5` | the new `rx_vc_occ_o` port + the occupancy assigns + the rebuilt frozen hash. Expected set was `dir_ctrl.sv + FROZEN.md5`; `REPORT.md` carries the note the ruling explicitly asked for (committed in the evidence commit `b6b4c6e`). |
+| R-B | `rtl/directory/dir_ctrl.sv`, `rtl/FROZEN.md5`, `tb_rtl_evidence/sby_k64/sva_l1_dir.sv`, `QUESTIONS.md` | the DATAFWD guard + `$error` in `dir_ctrl` (the **receiver** - `l1_mesi_ctrl.sv` is NOT touched), the SVA `A_DATAFWD_SINGLE`, the Q29 confirmation + sign-off, the rebuilt frozen hash. Expected set was `sva_l1_dir.sv + dir_ctrl.sv + QUESTIONS.md`; `FROZEN.md5` follows the `dir_ctrl` change and the note lives in `REPORT.md`. |
 | R-C | `ram_history.md` | the renamed, append-only hourly log. `.gitignore` untouched, `ram.log` removed by the rename. |
 | evidence | `REPORT.md` | the V1-V7 block above. |
+
+The commits of this round (branch `rtl-build`, nothing pushed):
+
+| commit | content |
+|---|---|
+| `b6b4c6e` | the V1-V7 acceptance evidence in `REPORT.md` (this section, the top-table rows 18-21, the F8 wording update) |
+| `599a06a` | R-A - `rtl/directory/dir_ctrl.sv` + `rtl/FROZEN.md5` |
+| `74c8c7a` | R-B - `rtl/directory/dir_ctrl.sv` + `rtl/FROZEN.md5` + `tb_rtl_evidence/sby_k64/sva_l1_dir.sv` + `QUESTIONS.md` |
+| `a221785` | R-C - `ram_history.md` |
 
 Two deliberate deviations from the "expected" file lists, both forced by the rulings
 themselves: `FROZEN.md5` must be rebuilt whenever `dir_ctrl.sv` changes (R-A says so
 explicitly, and R-B changes `dir_ctrl.sv` too), and `REPORT.md` carries the two ruling notes
-the supervisor asked to be written there.
+the supervisor asked to be written there (it is the evidence log, so it is committed first).
 
 `tb_rtl_evidence/sby_k64/sva_l1_dir.sv` carries other people's uncommitted B5 work in the
 worktree. The R-B commit stages **only** the `A_DATAFWD_SINGLE` block: the staged blob is
@@ -6285,5 +6294,65 @@ the committed file plus the new block, and the B5 work stays uncommitted in the 
 No edits to `rtl/pkg/tile_pkg.sv`, `rtl/l1/l1_mesi_ctrl.sv`, `rtl/l2/l2_ctrl.sv`,
 `rtl/l2/l2_bank.sv`, `rtl/tile/intra_tile_mux.sv`, `rtl/tile/home_decode.sv`, `docs/` or
 `white_papers/`. No formal runs. Nothing is pushed.
+
+#### Post-ruling regression (after `a221785`)
+
+```
+===== intra_tile_mux (10) =====
+                                                        ** TESTS=10 PASS=10 FAIL=0 SKIP=0                                          2990.01           0.03      90894.66  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46719.37  **
+===== l1_tile_mux joint (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                                    390.00           0.01      68061.28  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.01     118360.40  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      92289.37  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      97155.82  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                                            1550.00           0.01     165216.21  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                                2400.00           0.03      90493.98  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1530.00           0.01     115367.45  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                        1090.00           0.02      71240.17  **
+===== dir_evict (d2_unblock) =====
+tb_y3_d2.sv:151: $finish called at 585000 (1ps)
+===== tb/directed joint_direct =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8790.01           0.11      78926.97  **
+===== tb/directed joint_mem =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                                2280.01           0.02     104878.64  **
+===== smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      33124.53  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     1980.01           0.02      87621.38  **
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                                5630.02           0.06      95918.02  **
+===== mutations (20) =====
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+(The sim-time columns differ from the earlier block because the machine was busier; the
+pass counts are what matter.)
+
+The worktree still carries other people's uncommitted work (`docs/`, `white_papers/`,
+the B5 changes in `tb_rtl_evidence/sby_k64/`, deleted `scripts/`, untracked
+`college_formal/`, `cross-check-snapshot/`, `syn/vivado/`, ...). None of it is in any commit
+of this round: every commit used an explicit per-path `git add`. The only file that shows
+as modified among the ones this round touched is `tb_rtl_evidence/sby_k64/sva_l1_dir.sv`,
+and that remaining diff is the **other** B5 work - the `A_DATAFWD_SINGLE` block is already
+committed.
 
 Holding for supervisor release of 2.3 acceptance.
