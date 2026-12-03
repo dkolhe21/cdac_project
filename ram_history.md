@@ -45,3 +45,4 @@
 2026-12-03T18:52:33+05:30 | step 2.3 re-submission committed (a31f73f) | Mem total=15772 used=2614 free=11435 shared=327 buff/cache=2339 available=13158 | Swap total=7887 used=0 free=7887
 2026-12-03 20:13:47 | step 2.3 acceptance round: V1-V7 evidence + rulings R-A/R-B/R-C | Mem total=15772 used=6215 free=4676 shared=552 buff/cache=5766 available=9557 | Swap total=7887 used=0 free=7887
 2026-12-03 20:23:09 | step 2.3 acceptance round complete (R-A/R-B/R-C committed) | Mem total=15772 used=6208 free=4675 shared=552 buff/cache=5774 available=9563 | Swap total=7887 used=0 free=7887
+2026-12-03 21:08:32 | step 2.3 F1-F5 round: F1 synthesis-guard check, F2 committed duplicate-DATAFWD regression, F3/F4 confirmations, F5 ruling | Mem total=15772 used=7713 free=2836 shared=1524 buff/cache=7080 available=8059 | Swap total=7887 used=0 free=7887
