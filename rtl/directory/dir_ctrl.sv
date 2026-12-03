@@ -38,6 +38,9 @@ module dir_ctrl import tile_pkg::*; #(
     output pending_op_t pending_op_o,
     output logic [TILE_ID_W-1:0] req_tile_o,
     output logic rxq_empty_o,
+    // Q28 ruling (R-A): per-VC RX occupancy, 8 bits per VC. Conservative: the
+    // mailbox holds RXQ_DEPTH = 4 entries per VC, so the field cannot wrap.
+    output logic [3:0][7:0] rx_vc_occ_o,
     output msg_type_t rx_msg_o,
     output logic [TILE_ID_W-1:0] rx_src_o,
     output logic        rx_oflow_o,
@@ -866,6 +869,14 @@ module dir_ctrl import tile_pkg::*; #(
   assign pending_op_o = pending_op;
   assign req_tile_o   = req_tile;
   assign rxq_empty_o  = rxq_empty;
+  // Q28 ruling (R-A): per-VC RX occupancy - the FIFO backpressure anchor the
+  // mux uses in step 3.1. Index = vc_id_t (VC_REQ=0, VC_FWD=1, VC_RESP=2,
+  // VC_INV=3); 8 bits per VC, so the field is conservative (the mailbox holds
+  // RXQ_DEPTH = 4 entries per VC).
+  assign rx_vc_occ_o[0] = {5'd0, rxq_cnt[VC_REQ]};
+  assign rx_vc_occ_o[1] = {5'd0, rxq_cnt[VC_FWD]};
+  assign rx_vc_occ_o[2] = {5'd0, rxq_cnt[VC_RESP]};
+  assign rx_vc_occ_o[3] = {5'd0, rxq_cnt[VC_INV]};
   assign rx_msg_o     = msg_type_t'(h_msg);
   assign rx_src_o     = h_src;
   assign valid_o      = valid;
