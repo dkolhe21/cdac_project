@@ -43,6 +43,25 @@ def _occ(dut, vc):
     return (int(dut.dir_rx_vc_occ.value) >> (8 * vc)) & 0xFF
 
 
+def assert_clean(dut):
+    """F5/Q30: a mux test must end with no overflow flag - a dropped flit
+    fails the suite instead of passing quietly.
+
+    len_mismatch is not checked here: the mux reads the HEAD bit of every
+    accepted flit, so a body flit whose line data has bit 41 set raises the
+    flag (a false positive, filed as Q32). The overflow flags are the drop
+    evidence the ruling asks for.
+    """
+    assert int(dut.ovf_l1.value) == 0, \
+        f"ovf_l1 = {int(dut.ovf_l1.value):04b} (a source FIFO overflowed)"
+    assert int(dut.ovf_dir.value) == 0, \
+        f"ovf_dir = {int(dut.ovf_dir.value):04b} (a directory FIFO overflowed)"
+    assert int(dut.ovf_nic.value) == 0, \
+        f"ovf_nic = {int(dut.ovf_nic.value):04b} (a NIC FIFO overflowed)"
+    assert int(dut.rx_oflow.value) == 0, \
+        "the tile reported an overflow (the directory included)"
+
+
 async def reset(dut):
     dut.rst_n.value = 0
     dut.core_req_valid.value = 0
@@ -99,6 +118,8 @@ async def test_L1_local_gets_reaches_dir_and_returns_DATA(dut):
         raise AssertionError(
             f"directory did not reach DIR_E (state={int(dut.dir_state_o.value)})")
 
+    assert_clean(dut)
+
 
 @cocotb.test()
 async def test_L1_remote_gets_leaves_on_NIC(dut):
@@ -121,6 +142,8 @@ async def test_L1_remote_gets_leaves_on_NIC(dut):
             assert ((int(dut.nic_req_flit.value) >> HDR_MSG_LO) & 0xF) == MSG_GETS
             break
     assert seen_nic, "remote GETS did not leave on NIC"
+
+    assert_clean(dut)
 
 
 async def _local_read(dut):
@@ -182,6 +205,8 @@ async def test_L1_gets_occupies_dir_req_vc(dut):
     assert int(dut.mux_dir_credit_req.value) == 0, \
         f"the VC_REQ credit was not released: {int(dut.mux_dir_credit_req.value)}"
 
+    assert_clean(dut)
+
 
 @cocotb.test()
 async def test_L1_datafwd_occupies_dir_resp_vc(dut):
@@ -222,3 +247,5 @@ async def test_L1_datafwd_occupies_dir_resp_vc(dut):
             break
     else:
         raise AssertionError("the VC_RESP mailbox never drained")
+
+    assert_clean(dut)

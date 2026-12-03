@@ -112,4 +112,13 @@ async def test_T9_4x4_dest_routing(dut):
     assert int(dut.nic_req_flit.value) == f
     assert int(dut.dir_req_valid.value) == 0
 
+    # F5/Q30: no overflow flag and no length mismatch may be left behind.
+    # T9 sends headers only, so the len_mismatch flag is meaningful here
+    # (elsewhere a body flit with bit 41 set raises it - see Q32).
+    assert int(dut.ovf_l1.value) == 0, f"ovf_l1 = {int(dut.ovf_l1.value):04b}"
+    assert int(dut.ovf_dir.value) == 0, f"ovf_dir = {int(dut.ovf_dir.value):04b}"
+    assert int(dut.ovf_nic.value) == 0, f"ovf_nic = {int(dut.ovf_nic.value):04b}"
+    assert int(dut.len_mismatch.value) == 0, \
+        f"len_mismatch = {int(dut.len_mismatch.value):04b}"
+
     dut._log.info("T9 PASS: 4x4 build routes on the 4-bit DEST field")

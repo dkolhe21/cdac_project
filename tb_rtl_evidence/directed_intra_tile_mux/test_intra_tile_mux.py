@@ -169,6 +169,23 @@ async def idle(dut, cycles=3):
         await Timer(1, unit="ns")
 
 
+def assert_clean(dut):
+    """F5/Q30: a mux test must end with no overflow flag - a dropped flit
+    fails the suite instead of passing quietly.
+
+    len_mismatch is not checked here: the mux reads the HEAD bit of every
+    accepted flit, so a body flit whose line data has bit 41 set raises the
+    flag (a false positive, filed as Q32). The overflow flags are the drop
+    evidence the ruling asks for.
+    """
+    assert int(dut.ovf_l1.value) == 0, \
+        f"ovf_l1 = {int(dut.ovf_l1.value):04b} (a source FIFO overflowed)"
+    assert int(dut.ovf_dir.value) == 0, \
+        f"ovf_dir = {int(dut.ovf_dir.value):04b} (a directory FIFO overflowed)"
+    assert int(dut.ovf_nic.value) == 0, \
+        f"ovf_nic = {int(dut.ovf_nic.value):04b} (a NIC FIFO overflowed)"
+
+
 @cocotb.test()
 async def test_T1_dest_routing_not_address_home(dut):
     """T1: the route follows header DEST; the address home is never decoded."""
@@ -194,6 +211,7 @@ async def test_T1_dest_routing_not_address_home(dut):
     assert int(dut.l1_rsp_valid.value) == 0
     assert int(dut.dir_req_valid.value) == 0
 
+    assert_clean(dut)
     dut._log.info("T1 PASS: routing follows DEST, not the address home")
 
 
@@ -213,6 +231,7 @@ async def test_T2_putm_packet_to_dir(dut):
     seen = await task
     assert seen == [hdr] + body, f"expected the whole packet in order, got {len(seen)} flits"
 
+    assert_clean(dut)
     dut._log.info("T2 PASS: 9-flit packet routed atomically to the directory")
 
 
@@ -239,6 +258,7 @@ async def test_T3_no_interleave(dut):
     assert seen == [hdr1] + body1 + [hdr2] + body2, \
         f"expected 18 flits in packet order, got {len(seen)}"
 
+    assert_clean(dut)
     dut._log.info("T3 PASS: no interleave between back-to-back packets")
 
 
@@ -273,6 +293,7 @@ async def test_T4_single_flit_control(dut):
     assert int(dut.dir_req_valid.value) == 0
     assert int(dut.nic_req_valid.value) == 0
 
+    assert_clean(dut)
     dut._log.info("T4 PASS: single-flit control messages routed by class")
 
 
@@ -300,6 +321,7 @@ async def test_T5_per_VC_independence(dut):
     assert int(dut.l1_rsp_valid.value) == 1, "VC_RESP must not wait for VC_REQ"
     assert int(dut.l1_rsp_flit.value) == rsp
 
+    assert_clean(dut)
     dut._log.info("T5 PASS: VC independence works")
 
 
@@ -355,6 +377,7 @@ async def test_T6_all_6_paths(dut):
     assert int(dut.nic_req_valid.value) == 1 and int(dut.nic_req_flit.value) == f
     assert int(dut.l1_rsp_valid.value) == 0 and int(dut.dir_req_valid.value) == 0
 
+    assert_clean(dut)
     dut._log.info("T6 PASS: all 6 paths exercised")
 
 
@@ -413,6 +436,9 @@ async def test_T8_length_mismatch(dut):
     await idle(dut)
     assert int(dut.len_mismatch.value) & (1 << VC_REQ), "the flag is sticky"
 
+    # T8 is the negative control for len_mismatch: the overflow flags must
+    # still be clear.
+    assert_clean(dut)
     dut._log.info("T8 PASS: length mismatch flag works")
 
 
@@ -440,6 +466,7 @@ async def test_T10_datafwd_single_copy_to_dir(dut):
     assert seen_dir == [hdr] + body, f"one copy to the directory, got {len(seen_dir)}"
     assert seen_l1 == [], f"no copy to the L1, got {len(seen_l1)}"
 
+    assert_clean(dut)
     dut._log.info("T10 PASS: DATAFWD delivered once, to the directory")
 
 
@@ -469,6 +496,7 @@ async def test_T11_dir_metering_credit(dut):
     seen = await task
     assert seen == [reqs[4]], f"the held message must go out, got {len(seen)}"
 
+    assert_clean(dut)
     dut._log.info("T11 PASS: directory metering credit works")
 
 
@@ -505,4 +533,5 @@ async def test_T12_per_VC_credit_release(dut):
     assert seen == [reqs[4]], \
         f"the held VC_REQ message must go out, got {len(seen)}"
 
+    assert_clean(dut)
     dut._log.info("T12 PASS: the credit is released per VC")
