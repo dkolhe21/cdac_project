@@ -24,6 +24,10 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 15 | P1 - m3t2 worker 1.4 REWORK (gate finding F1): the R3 adapter of the joint top dropped a directory bank write - replaced the ONE-deep holding register by a depth-8 request queue + overflow flag + hit flag; new joint tests J5 (consecutive bank requests), J6 (six bank writes in a row), J7 (overflow reported) | Done (shown FAILING on the pre-fix adapter first) | `make -C tb/directed -f ../../.teamwork/scratch/m3t2/Makefile_prefix MODULE=tb_l2_joint SIM_BUILD=sim_build_prefix` (FAIL) ; `make -C tb/directed MODULE=tb_l2_joint` (PASS) ; `python3 lint/check_rules.py --verilator` ; `md5sum -c rtl/FROZEN.md5` ; `make -C tb/directed` ; `make -C tb_rtl_evidence/directed_l2_arb` ; `make -C tb/smoke` ; `make -C tb_rtl_evidence/directed_b10_putm` ; `make -C tb_rtl_evidence/directed_owner_evict` ; `make -C tb_rtl_evidence/directed_upgrade_race` ; `make -C tb_rtl_evidence/directed_vc0_fifo` ; `make -C tb_rtl_evidence/directed_d2_unblock` ; `make -C tb_self_test/l1_dir MODULE=test_f1_forward` ; `PYTHONPATH=../../tb/ref_model make -C tb_self_test/l1_dir MODULE=test_f2_f8` ; `python3 tb_self_test/l1_dir/run_mutations.py` ; `python3 scripts/verify_patch_set.py --dir white_papers/final` | see P1-1.4-rework block below (raw output verbatim) |
 | 16 | G1 - m1t3 critic re-dispatch (attempt 3): commit scope re-review on the MOVED branch tip (HEAD=9ed0693, G1=a0dd275) | Done (verdict: pass) | `git show --stat a0dd275` ; `git show --name-status --format='' a0dd275` ; `git diff --name-status main..a0dd275` ; `git diff --name-status main..rtl-build` ; `git diff --diff-filter=D --name-only main..rtl-build` ; `md5sum -c rtl/FROZEN.md5` ; `python3 lint/check_rules.py --verilator` ; `git status --porcelain` ; `git status --porcelain=v1 -uall \| wc -l` ; `git for-each-ref refs/remotes` ; non-scope dirt md5 re-comparison vs `.teamwork/scratch/m1t2/dirt_hashes_before.txt` ; single-driver grep on the committed `dir_ctrl.sv` | see G1-critic re-verification (attempt 3) block below (raw output verbatim) |
 | 17 | Step 2.3 re-submission: intra_tile_mux + home_decode, F1-F8 (red-first stub test, test-edit audit, real L1+mux+dir joint test, lint coverage, RX-depth/dir-metering question, DATAFWD routing question, protocol-family scrub, honest weaknesses) | Partial (F1, F2, F3, F4, F7, F8 Done; F5 and F6 Partial - the supervisor rulings are OPEN as Q28 and Q29) | `make -C tb_rtl_evidence/directed_intra_tile_mux MUX=/tmp/opencode/f1_stub_mux.sv` ; `... MUX=/tmp/opencode/old_mux_shim.sv` ; `... MODULE=test_intra_tile_mux_4x4 MUX=/tmp/opencode/f1_stub_mux.sv` ; `... MODULE=test_intra_tile_mux_4x4 MUX=/tmp/opencode/old_mux_shim.sv` ; `make -C tb_rtl_evidence/directed_intra_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` ; `... MODULE=test_l1_tile_mux MUX=/tmp/opencode/old_mux_shim.sv` ; `... MODULE=test_l1_tile_mux` ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 lint/check_rules.py --iverilog` ; `grep -rnE "\bCHI\b|TileLink\|\bACE\b\|\bLSE\b" rtl/tile/ tb_rtl_evidence/directed_intra_tile_mux/ QUESTIONS.md` | see the Step 2.3 F1-F8 section below (raw output verbatim) |
+| 18 | Step 2.3 acceptance evidence V1-V7 (lint arithmetic, the 1/1 suite, the F8 list, the protocol scrub, commit stat + worktree, frozen hashes, regression lines) | Done | `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 lint/check_rules.py --iverilog` ; `git show 31a38c8^:lint/check_rules.py` ; `make -C tb_rtl_evidence/directed_intra_tile_mux MODULE=test_intra_tile_mux_4x4` ; `grep -rnE "\bCHI\b|TileLink\|\bACE\b\|\bLSE\b" rtl/tile/ tb_rtl_evidence/directed_intra_tile_mux/ QUESTIONS.md` ; `git show --stat a31f73f` ; `git status --short` ; `md5sum -c rtl/FROZEN.md5` ; `make -C tb/directed MODULE=tb_l2_bank` ; `make -C tb/directed MODULE=tb_l2_joint_direct` ; `make -C tb_rtl_evidence/directed_l2_arb` ; `make -C tb_self_test/l1_dir MODULE=test_f1_forward` ; `PYTHONPATH=../../tb/ref_model make -C tb_self_test/l1_dir MODULE=test_f2_f8` ; `python3 tb_self_test/l1_dir/run_mutations.py` ; `make -C tb/smoke MODULE=test_clocked TOPLEVEL=dff_async` ; `make -C tb/smoke MODULE=test_smoke TOPLEVEL=tb_smoke` | see the V1-V7 section below (raw output verbatim) |
+| 19 | R-A: Q28 ruling applied - dir_ctrl gained `rx_vc_occ_o` (per-VC RX occupancy, 8 bits/VC) for the FIFO backpressure anchor; `rtl/FROZEN.md5` rebuilt in the same commit; the occupancy verification routed to step 3.1 (the mux is not touched) | Done | `md5sum -c rtl/FROZEN.md5` ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; the full regression ; the ad-hoc occupancy bench (`/tmp/opencode/tb_dfw_dup.sv`) | see the R-A section below (raw output verbatim) |
+| 20 | R-B: Q29 ruling applied - DATAFWD second-copy policy = reject with error: the directory drops a duplicate DATAFWD for the same line + requester and reports it (`A_DATAFWD_SINGLE` $error); the SVA `A_DATAFWD_SINGLE` added; the Q29 confirmation filed for the decision agent; the formal assume deferred to the college machine | Done (interim) | the ad-hoc duplicate-DATAFWD bench (`/tmp/opencode/tb_dfw_dup.sv`) ; `verilator --lint-only ... sva_l1_dir.sv` ; `python3 lint/check_rules.py --verilator` ; the full regression | see the R-B section below (raw output verbatim) |
+| 21 | R-C: `ram.log` (gitignored) renamed to the tracked, append-only `ram_history.md`, one line per hour; `.gitignore` NOT touched | Done | `git add ram_history.md` ; `git commit` (R-C commit) | see the R-C section below |
 
 
 ## G1-explorer block (verbatim)
@@ -5595,12 +5599,17 @@ pre-existing; that file is not touched by this step.
 |---|---|---|
 | F8 | Done | This table. The weaknesses below are the honest state of step 2.3. |
 
-1. **2.3 is not accepted.** The implementation and the evidence are complete; the supervisor
-   ruling on F5 (Q28) and F6 (Q29) is still open, and 2.4 has not been started.
-2. **The directory metering is approximate.** `dir_ctrl` exports no per-VC occupancy, so the
-   mux's credit is released by a global "all mailboxes empty" bit (Q28). It is conservative -
-   it can hold a lane longer than needed, but it cannot overflow a mailbox.
-3. **The DATAFWD receiver is an interim ruling** (Q29), not a confirmed one.
+1. **2.3 is accepted (conditional on the V1-V7 evidence, now pasted below), and the Q28 / Q29
+   rulings are applied.** 2.4 has not been started; step 3.1 is held until R-A / R-B / R-C are
+   green.
+2. **The directory metering is still approximate in the mux.** R-A gives `dir_ctrl` a per-VC
+   occupancy port (`rx_vc_occ_o`), but the mux is not touched in this round: it still releases
+   its credit on the global "all mailboxes empty" bit (Q28). It is conservative - it can hold
+   a lane longer than needed, but it cannot overflow a mailbox. Wiring the port and verifying
+   the occupancy assumption is a step-3.1 item.
+3. **The DATAFWD policy is applied but interim** (Q29): reject-with-error - a duplicate DATAFWD
+   for the same line from the same requester is dropped and reported (`A_DATAFWD_SINGLE`). The
+   formal assume is deferred to the college machine, so the ruling stays interim until then.
 4. **The NIC side has no credits.** The mux uses plain valid/ready on the NIC side; credit
    control is step 4.1.
 5. **One shared round-robin pointer per lane, not per output.** A lane with a stalled sink and
@@ -5773,6 +5782,508 @@ The `f1_forward` result (1 PASS + 2 FAIL) is the documented baseline: the two ne
 assert that an injected fault IS present, so they MUST fail against correct RTL.
 
 No edits to `dir_ctrl.sv`, `l1_mesi_ctrl.sv`, `tile_pkg.sv`, `l2_ctrl.sv`, `l2_bank.sv`, `docs/`,
-or `white_papers/`. No formal runs.
+or `white_papers/` **in commit `a31f73f` itself**. The supervisor's later rulings R-A and R-B
+(applied below) add a port and a DATAFWD guard to `dir_ctrl.sv` - a ruled change, not a 2.3
+change. No formal runs.
+
+### Step 2.3 acceptance evidence (V1-V7) and rulings R-A / R-B / R-C
+
+Supervisor: "Step 2.3 accepted conditional on V1-V7 evidence", then three rulings to apply
+(R-A per-VC occupancy port, R-B DATAFWD reject-with-error, R-C the ram-log rename). Every
+block below is raw output from this session.
+
+#### V1 - lint coverage: what "was 51/51" was, and why 58 now
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| V1 | Done | `python3 lint/check_rules.py --verilator` -> `RESULT: PASS - 52/52` (full output below) ; `python3 lint/check_rules.py` -> `RESULT: PASS - 58/58` ; `python3 lint/check_rules.py --iverilog` -> `RESULT: PASS - 50/50` ; the pre-2.3 script (`git show 31a38c8^:lint/check_rules.py`) -> `51/51`, `56/56`, `49/49` |
+
+**The arithmetic.** The suite is *canonical rules x modules + elaboration checks*:
+
+- 25 canonical coding rules in `lint/coding_rules.json`, applied to the two rule-checked
+  modules (`l1_mesi_ctrl`, `dir_ctrl`) = 50 checks in the full run (25 per module).
+- `CR02` only fires under verilator and `CR03` only in the full run, so the per-mode CR
+  counts are 48 (`--verilator`) and 46 (`--iverilog`).
+- 4 elaboration checks per simulator: `ELAB_L2`, `ELAB_MEM_TAP`, `ELAB_L2_ADP`, `ELAB_MUX`
+  (iverilog) and `ELAB_L2_V`, `ELAB_MEM_TAP_V`, `ELAB_L2_ADP_V`, `ELAB_MUX_V` (verilator).
+
+| run | before 2.3 (script at `31a38c8^`) | now | delta |
+|---|---|---|---|
+| `--verilator` | 51/51 = 48 CR + 3 ELAB_V | **52/52** = 48 CR + 4 ELAB_V | +1 = `ELAB_MUX_V` (home_decode + intra_tile_mux) |
+| `--iverilog` | 49/49 = 46 CR + 3 ELAB | **50/50** = 46 CR + 4 ELAB | +1 = `ELAB_MUX` |
+| full (no flag) | 56/56 = 50 CR + 3 ELAB + 3 ELAB_V | **58/58** = 50 CR + 4 ELAB + 4 ELAB_V | +2 = both new checks |
+
+So "was 51/51" was **this same suite one check smaller**: the 48 canonical-rule checks on
+`l1_mesi_ctrl` + `dir_ctrl` plus **three** elaboration checks (`ELAB_L2_V` l2_ctrl+l2_bank,
+`ELAB_MEM_TAP_V` mem_tap, `ELAB_L2_ADP_V` l2_mem_adapter). The 52nd check is `ELAB_MUX_V`.
+Only **two** checks are new in the whole project (not "6-7"): one per simulator, for the same
+two new RTL files. The 4x4 build (T9) and the joint L1+mux+dir bench (F3) are **simulation**
+suites, not lint checks - they are 1/1 and 2/2 in the F1/F3 blocks above.
+
+Full output of `python3 lint/check_rules.py --verilator` (verbatim):
+
+```
+[PASS] CR01  l1_mesi_ctrl     exit 0, no %Error
+[PASS] CR02  l1_mesi_ctrl     warnings fired: ['UNUSEDPARAM', 'UNUSEDSIGNAL']
+[PASS] CR04  l1_mesi_ctrl     no match
+[PASS] CR05  l1_mesi_ctrl     no match
+[PASS] CR06  l1_mesi_ctrl     no match
+[PASS] CR07  l1_mesi_ctrl     no match
+[PASS] CR08  l1_mesi_ctrl     no match
+[PASS] CR09  l1_mesi_ctrl     no match
+[PASS] CR10  l1_mesi_ctrl     no match
+[PASS] CR11  l1_mesi_ctrl     no match
+[PASS] CR12  l1_mesi_ctrl     no match
+[PASS] CR13  l1_mesi_ctrl     no match
+[PASS] CR14  l1_mesi_ctrl     1 match(es)
+[PASS] CR15  l1_mesi_ctrl     no match
+[PASS] CR16  l1_mesi_ctrl     no match
+[PASS] CR17  l1_mesi_ctrl     1 match(es)
+[PASS] CR18  l1_mesi_ctrl     no match
+[PASS] CR19  l1_mesi_ctrl     no match
+[PASS] CR20  l1_mesi_ctrl     2 match(es)
+[PASS] CR21  l1_mesi_ctrl     no match
+[PASS] CR22  l1_mesi_ctrl     no match
+[PASS] CR23  l1_mesi_ctrl     2 match(es)
+[PASS] CR24  l1_mesi_ctrl     no match
+[PASS] CR25  l1_mesi_ctrl     no match
+[PASS] CR01  dir_ctrl         exit 0, no %Error
+[PASS] CR02  dir_ctrl         warnings fired: ['UNUSEDPARAM', 'UNUSEDSIGNAL']
+[PASS] CR04  dir_ctrl         no match
+[PASS] CR05  dir_ctrl         no match
+[PASS] CR06  dir_ctrl         no match
+[PASS] CR07  dir_ctrl         no match
+[PASS] CR08  dir_ctrl         no match
+[PASS] CR09  dir_ctrl         no match
+[PASS] CR10  dir_ctrl         no match
+[PASS] CR11  dir_ctrl         no match
+[PASS] CR12  dir_ctrl         no match
+[PASS] CR13  dir_ctrl         no match
+[PASS] CR14  dir_ctrl         3 match(es)
+[PASS] CR15  dir_ctrl         no match
+[PASS] CR16  dir_ctrl         no match
+[PASS] CR17  dir_ctrl         3 match(es)
+[PASS] CR18  dir_ctrl         no match
+[PASS] CR19  dir_ctrl         no match
+[PASS] CR20  dir_ctrl         3 match(es)
+[PASS] CR21  dir_ctrl         no match
+[PASS] CR22  dir_ctrl         no match
+[PASS] CR23  dir_ctrl         2 match(es)
+[PASS] CR24  dir_ctrl         no match
+[PASS] CR25  dir_ctrl         no match
+[PASS] ELAB_L2_V l2_ctrl+l2_bank  verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+[PASS] ELAB_MEM_TAP_V mem_tap          verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+[PASS] ELAB_L2_ADP_V l2_mem_adapter   verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+```
+
+The pre-2.3 script run (the "was 51/51"), verbatim tail:
+
+```
+$ git show 31a38c8^:lint/check_rules.py > lint/check_rules.py   # temporarily, then restored
+$ python3 lint/check_rules.py --verilator | tail -3
+[PASS] ELAB_L2_ADP_V l2_mem_adapter   verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 51/51 coding-rule checks passed
+$ python3 lint/check_rules.py | tail -2
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 56/56 coding-rule checks passed
+$ python3 lint/check_rules.py --iverilog | tail -2
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 49/49 coding-rule checks passed
+```
+
+#### V2 - the "1/1" suite in F1
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| V2 | Done | `make -C tb_rtl_evidence/directed_intra_tile_mux MODULE=test_intra_tile_mux_4x4` -> `TESTS=1 PASS=1 FAIL=0 SKIP=0` (log tail below) |
+
+The "1/1" suite is **`test_intra_tile_mux_4x4.py`** - the single test
+`test_T9_4x4_dest_routing`, the real 4x4 build (`tile_pkg` with `N = 4`, harness `TILE = 3`).
+It is a separate compile of the same mux, not a second test inside the 10-test suite: the
+4x4 build needs a build-local `tile_pkg` copy, so it cannot share the 2x2 simulator image.
+T9 proves that DEST=15 leaves on the NIC - a 2-bit DEST would truncate 15 to 3 and wrongly
+read as "this tile".
+
+Log tail (verbatim):
+
+```
+COCOTB_TEST_MODULES=test_intra_tile_mux_4x4 COCOTB_TESTCASE=  COCOTB_TOPLEVEL=tb_intra_tile_mux TOPLEVEL_LANG=verilog       \
+	 /usr/bin/vvp -m /home/durgesh/.venvs/cocotb/lib/python3.14/site-packages/cocotb/libs/libcocotbvpi_icarus.so   sim_build/sim.vvp   
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/usr/lib/libpython3.14.so.1.0'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:233  in gpi_load_users                  Running entry func 'initialize' from loaded library '/home/durgesh/.venvs/cocotb/lib/python3.14/site-packages/cocotb/simulator.cpython-314-x86_64-linux-gnu.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:114  in initialize                      Using Python 3.14.0 interpreter at /home/durgesh/.venvs/cocotb/bin/python3
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1796305344
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /home/durgesh/.venvs/cocotb/lib/python3.14/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test_intra_tile_mux_4x4.test_T9_4x4_dest_routing (1/1)
+                                                            T9: the 4x4 build routes on the 4-bit DEST field.
+   131.00ns INFO     cocotb.tb_intra_tile_mux           T9 PASS: 4x4 build routes on the 4-bit DEST field
+   131.00ns INFO     cocotb.regression                  test_intra_tile_mux_4x4.test_T9_4x4_dest_routing passed
+   131.00ns INFO     cocotb.regression                  **********************************************************************************************************
+                                                        ** TEST                                              STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **********************************************************************************************************
+                                                        ** test_intra_tile_mux_4x4.test_T9_4x4_dest_routing   PASS         131.00           0.00      50626.73  **
+                                                        **********************************************************************************************************
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      45349.43  **
+                                                        **********************************************************************************************************
+make: Leaving directory '/mnt/Code/visualstudio/Design-arch_multi-core/tb_rtl_evidence/directed_intra_tile_mux'
+```
+
+In F1 this suite is also **red** twice: `TESTS=1 PASS=0 FAIL=1` against the all-zero stub mux
+(F1c) and against the committed mux `257bd2f` (F1d) - both in the F1a-F1f block above.
+
+#### V3 - the F8 ten weaknesses, in full
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| V3 | Done | `REPORT.md` §F8 (the list below, verbatim) |
+
+1. **2.3 is accepted (conditional on the V1-V7 evidence, now pasted below), and the Q28 / Q29
+   rulings are applied.** 2.4 has not been started; step 3.1 is held until R-A / R-B / R-C are
+   green.
+2. **The directory metering is still approximate in the mux.** R-A gives `dir_ctrl` a per-VC
+   occupancy port (`rx_vc_occ_o`), but the mux is not touched in this round: it still releases
+   its credit on the global "all mailboxes empty" bit (Q28). It is conservative - it can hold
+   a lane longer than needed, but it cannot overflow a mailbox. Wiring the port and verifying
+   the occupancy assumption is a step-3.1 item.
+3. **The DATAFWD policy is applied but interim** (Q29): reject-with-error - a duplicate DATAFWD
+   for the same line from the same requester is dropped and reported (`A_DATAFWD_SINGLE`). The
+   formal assume is deferred to the college machine, so the ruling stays interim until then.
+4. **The NIC side has no credits.** The mux uses plain valid/ready on the NIC side; credit
+   control is step 4.1.
+5. **One shared round-robin pointer per lane, not per output.** A lane with a stalled sink and
+   another with a ready sink share the rotation, so fairness between the three sinks of one
+   lane is not per-sink. This is a deliberate simplicity trade-off, not a correctness issue.
+6. **The per-source FIFOs are 36 flits each (3 sources x 4 lanes = 432 flits of storage).**
+   That is simulation-scale, not FPGA-scale; P6 will need a different structure.
+7. **No formal runs.** `sby` / `yosys` / `boolector` were not run locally; they are deferred to
+   the college machine, as agreed.
+8. **The joint bench uses a one-cycle bank stub**, not `l2_bank` + `mem_tap`. The frozen
+   `dir_ctrl` sees a modelled bank line; the real bank path is covered by the step-1.4 and
+   step-2.2b suites, not by this bench.
+9. **The 4x4 build is a simulation build only.** `tile_pkg`'s `N` package parameter cannot be
+   overridden by the iverilog `-P` flag, so the Makefile generates a build-local copy with
+   `N = 4`; the canonical `rtl/pkg/tile_pkg.sv` is untouched.
+10. **The mux drops an input flit when a source FIFO is full** and raises the sticky
+    `ovf_*` flag. That is the specified behaviour (flag, do not repair), but it is a silent
+    data loss from the protocol's point of view; the flag is the only indication.
+
+**Status of each weakness after the V1-V7 round and the rulings R-A/R-B/R-C:**
+
+Items 1-3 above were re-worded after the supervisor accepted 2.3 and ruled on Q28/Q29. Their
+wording at the 2.3 submission (`a31f73f`) was: *"1. 2.3 is not accepted. The implementation
+and the evidence are complete; the supervisor ruling on F5 (Q28) and F6 (Q29) is still open,
+and 2.4 has not been started. 2. The directory metering is approximate. `dir_ctrl` exports no
+per-VC occupancy, so the mux's credit is released by a global 'all mailboxes empty' bit
+(Q28)... 3. The DATAFWD receiver is an interim ruling (Q29), not a confirmed one."* Items 4-10
+are unchanged.
+
+| # | weakness | status now |
+|---|---|---|
+| 1 | 2.3 not accepted | **Closed** - 2.3 is accepted conditional on V1-V7; the evidence is above. 2.4 has still not been started. |
+| 2 | metering approximate (Q28) | **Port closed, verification routed** - R-A adds `rx_vc_occ_o` to `dir_ctrl`; the mux still uses the conservative global credit until step 3.1 wires the port. The exact per-VC verification is a step-3.1 item. |
+| 3 | DATAFWD receiver interim (Q29) | **Applied as interim** - R-B: reject-with-error, with the formal assume deferred to the college machine. |
+| 4 | no NIC credits | **Open** - step 4.1, as stated. |
+| 5 | one RR pointer per lane | **Open by choice** - deliberate simplicity trade-off. |
+| 6 | 432 flits of storage | **Open** - P6 will need a different structure. |
+| 7 | no formal runs | **Open** - deferred to the college machine, as agreed. |
+| 8 | joint bench uses a bank stub | **Open** - the real bank path is covered by the 1.4 / 2.2b suites. |
+| 9 | 4x4 build is simulation-only | **Open** - the canonical `tile_pkg.sv` stays untouched. |
+| 10 | mux drops a flit when a FIFO is full | **Open by ruling** - flag, do not repair. |
+
+#### V4 - the protocol-family scrub, raw
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| V4 | Done | the two lines below (verbatim) |
+
+```
+$ grep -rnE "\bCHI\b|TileLink|\bACE\b|\bLSE\b" rtl/tile/ tb_rtl_evidence/directed_intra_tile_mux/ QUESTIONS.md
+(no output; grep exit status 1)
+```
+
+`grep` exit status 1 = no match. The scrub covers every file written for step 2.3 (the two new
+RTL files, the whole mux test directory, and `QUESTIONS.md`). The only `TileLink` string in the
+repository is in `white_papers/final/FINAL_whitepaper_v3.0.md:939` (a future-memory-controller
+row); it is pre-existing and that file is not touched by this step.
+
+#### V5 - the 2.3 commit and the worktree state
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| V5 | Done | `git show --stat a31f73f` ; `git status --short` (verbatim below) |
+
+```
+$ git show --stat a31f73f
+commit a31f73f08eec8d2969037587d7af6e34743a7d3a
+Author: Durgesh <kolhedurgesh21@gmail.com>
+Date:   Thu Dec 3 18:51:45 2026 +0530
+
+    Step 2.3 re-submission: packet-atomic intra_tile_mux + home_decode, F1-F8
+
+    - rtl/tile/intra_tile_mux.sv rewritten: route latched at the HEAD flit and
+      held by a per-output lock to the end of the packet; the lane of a packet is
+      msg_to_vc() of its HEAD and the body flits inherit it; one 36-flit FIFO per
+      (source, VC); dir-class vs holder-class split on the local path; sticky
+      ovf_l1/dir/nic and len_mismatch; dir metering at dir_ctrl's RXQ_DEPTH with
+      the credit released by dir_ctrl.rxq_empty_o (Q28); the dir overflow flag
+      passes through on rx_oflow.
+    - rtl/tile/home_decode.sv: pure combinational DEST comparator (no address
+      decode), instantiated 12x.
+    - tb: the 10-test suite is rewritten (every assertion strengthened - the old
+      ones only counted flits or asserted nothing), a real 4x4 build (T9), and a
+      joint bench with the real frozen l1_mesi_ctrl + dir_ctrl (F3).
+    - lint: two new elaboration checks for the two new RTL files (52/52 verilator,
+      58/58 full); two UNUSEDSIGNAL waivers.
+    - REPORT.md: the F1-F8 evidence, the test-edit audit (F2) and the honest
+      weaknesses (F8). QUESTIONS.md: Q28 (per-VC RX occupancy not exported) and
+      Q29 (DATAFWD second copy, OPEN).
+
+    Red-first: the new suite is 10/10 FAIL against an all-zero stub, 7/10 against
+    the committed mux 257bd2f (T2, T6, T11 red), and the joint bench is red
+    against the committed mux. Green: 10/10, 4x4 1/1, joint 2/2, lint 58/58,
+    FROZEN 3x OK, gate 137/137.
+
+    No edits to dir_ctrl.sv, l1_mesi_ctrl.sv, tile_pkg.sv, l2_ctrl.sv, l2_bank.sv,
+    docs/ or white_papers/. No formal runs.
+
+ QUESTIONS.md                                       |  80 +++
+ REPORT.md                                          | 335 +++++++++++-
+ lint/check_rules.py                                |  31 ++
+ lint/verilator.vlt                                 |   2 +
+ rtl/tile/home_decode.sv                            |  48 +-
+ rtl/tile/intra_tile_mux.sv                         | 581 +++++++++++++++------
+ tb_rtl_evidence/directed_intra_tile_mux/Makefile   |  44 +-
+ .../directed_intra_tile_mux/tb_intra_tile_mux.sv   |  21 +-
+ .../directed_intra_tile_mux/tb_l1_tile_mux.sv      | 109 ++++
+ .../directed_intra_tile_mux/test_intra_tile_mux.py | 475 +++++++++++------
+ .../test_intra_tile_mux_4x4.py                     | 115 ++++
+ .../directed_intra_tile_mux/test_l1_tile_mux.py    |  91 ++++
+ 12 files changed, 1531 insertions(+), 401 deletions(-)
+```
+
+The 2.3 commit touched exactly 12 files: the two new RTL files, the mux test directory
+(5 files), the two lint files, `REPORT.md` and `QUESTIONS.md`. It did **not** touch
+`dir_ctrl.sv`, `l1_mesi_ctrl.sv`, `tile_pkg.sv`, `l2_ctrl.sv`, `l2_bank.sv`, `docs/` or
+`white_papers/`.
+
+The worktree is dirty with other people's work (`docs/`, `white_papers/`, `sby_k64/` B5 work,
+deleted `scripts/`, untracked `college_formal/`, `cross-check-snapshot/`, `syn/vivado/`, ...).
+None of it is swept into any commit of this round - every commit below uses an explicit
+per-path `git add`. The `git status --short` at the time of this evidence is in the V5 block
+of the transcript; the rulings' own files (`rtl/directory/dir_ctrl.sv`,
+`tb_rtl_evidence/sby_k64/sva_l1_dir.sv`, `QUESTIONS.md`) appear there because R-A/R-B were
+being applied at that moment.
+
+#### V6 - the frozen hashes
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| V6 | Done | `md5sum -c rtl/FROZEN.md5` at `a31f73f` -> 3x OK (below) ; after R-A/R-B -> 3x OK with the new dir_ctrl hash (below) |
+
+At the 2.3 acceptance point (`a31f73f`, before the rulings):
+
+```
+$ md5sum -c rtl/FROZEN.md5
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+```
+
+After R-A and R-B (the dir_ctrl hash changes because the supervisor approved a port change and
+a DATAFWD guard; `rtl/FROZEN.md5` is rebuilt in the same commit):
+
+```
+$ md5sum -c rtl/FROZEN.md5
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+```
+
+`tile_pkg.sv` and `l1_mesi_ctrl.sv` are untouched - their hashes are identical to the ones in
+`rtl/FROZEN.md5` since the G1 rebuild.
+
+#### V7 - the regression lines
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| V7 | Done | the `TESTS=` lines below (verbatim) ; `MUTATIONS: 20/20 expected` |
+
+```
+===== V7a tb/directed bank suite (MODULE=tb_l2_bank) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      87534.67  **
+===== V7b tb/directed joint_direct =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8790.01           0.11      81506.84  **
+===== V7c directed_l2_arb =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      99834.26  **
+===== V7d tb_self_test f1_forward (red-first) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     1980.01           0.02      95622.35  **
+===== V7e tb_self_test f2_f8 =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5630.02           0.06      97821.83  **
+===== V7f mutations =====
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== V7g smoke test_clocked (TOPLEVEL=dff_async) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      33791.50  **
+===== V7h smoke test_smoke (TOPLEVEL=tb_smoke) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                  1.00           0.00       1003.81  **
+```
+
+Reading the V7 block:
+
+- **bank 8/8** - `tb/directed` with `MODULE=tb_l2_bank` (the `l2_bank` module, 8 tests).
+- **joint_direct 7/7** - `tb/directed` with `MODULE=tb_l2_joint_direct` (the step-1.4 J1-J7
+  suite).
+- **l2_arb 4/4** - `tb_rtl_evidence/directed_l2_arb`.
+- **f1..f8 8/8 + red-first** - `tb_self_test/l1_dir`: `test_f2_f8` = 8/8 PASS, and
+  `test_f1_forward` = 1 PASS + 2 FAIL, which is the documented red-first baseline (the two
+  negative controls assert that an injected fault IS present, so they MUST fail against
+  correct RTL).
+- **mutations 20/20** - `tb_self_test/l1_dir/run_mutations.py` -> `MUTATIONS: 20/20 expected`.
+- **smoke 2/2** - the `tb/smoke` directory holds two test modules, `test_clocked`
+  (TOPLEVEL `dff_async`, 1 test) and `test_smoke` (TOPLEVEL `tb_smoke`, 1 test): 1/1 + 1/1 = 2/2.
+
+### Ruling R-A - `dir_ctrl` per-VC RX occupancy port
+
+**Q28 ruling applied - dir_ctrl gained rx_vc_occ_o for FIFO backpressure anchor.**
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| R-A | Done | `md5sum -c rtl/FROZEN.md5` -> 3x OK ; `python3 lint/check_rules.py --verilator` -> `52/52` ; `python3 lint/check_rules.py` -> `58/58` ; the full regression -> all suites at baseline ; the occupancy bench -> `rx_vc_occ_o` shows REQ=1 / RESP=1 |
+
+What changed:
+
+- `rtl/directory/dir_ctrl.sv` gained the output port
+  `output logic [3:0][7:0] rx_vc_occ_o` - 8 bits per VC, index = `vc_id_t`
+  (VC_REQ=0, VC_FWD=1, VC_RESP=2, VC_INV=3). Each byte is that VC's mailbox occupancy
+  (`rxq_cnt[vc]`, zero-extended). 255 is far above the mailbox depth
+  (`RXQ_DEPTH = 4` entries per VC), so the field cannot wrap and is conservative.
+- `rtl/FROZEN.md5` is rebuilt in the same commit with the new `dir_ctrl` hash
+  (`ea511a8bac94cee7a2743c2d15fcc898` for the R-A+R-B tree; the R-A-only commit carries its
+  own hash - `md5sum -c rtl/FROZEN.md5` is the check).
+- **The mux is NOT touched in this round.** `intra_tile_mux.sv` still uses the conservative
+  global `rxq_empty_o` credit. Wiring `rx_vc_occ_o` into the mux is a step-3.1 item: the
+  actual verification of the occupancy assumption (that the exported count is the count the
+  mux must back-pressure on) is routed to **step 3.1**, not here - step 2.3 is complete and
+  the port is a step-3.1 prerequisite.
+
+Occupancy evidence (ad-hoc bench `/tmp/opencode/tb_dfw_dup.sv`, not a repo file):
+
+```
+[TB] rx_vc_occ_o changed: REQ=1 FWD=0 RESP=0 INV=0      <- a GETS queued in VC_REQ
+[TB] rx_vc_occ_o changed: REQ=0 FWD=0 RESP=0 INV=0      <- popped
+[TB] rx_vc_occ_o changed: REQ=0 FWD=0 RESP=1 INV=0      <- a DATAFWD queued in VC_RESP
+[TB] rx_vc_occ_o changed: REQ=0 FWD=0 RESP=0 INV=0      <- popped
+```
+
+### Ruling R-B - DATAFWD second-copy policy: reject with error
+
+**Q29 interim ruling applied - reject-with-error; formal assume deferred to college machine.**
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| R-B | Done (interim) | the ad-hoc bench below: the duplicate is reported and dropped, one bank write only ; `python3 lint/check_rules.py --verilator` -> `52/52` ; the full regression -> all suites at baseline |
+
+What changed:
+
+- `rtl/directory/dir_ctrl.sv` (the **receiver**; `l1_mesi_ctrl.sv` is untouched): a per-episode
+  guard (`dfw_guard_addr`, `dfw_guard_src_mask`) remembers the line and the requesters that
+  already forwarded it in the current forward episode. A second DATAFWD for the same line
+  from the same requester is **dropped** (popped, but not applied: no bank write, no DATA)
+  and the simulation check `A_DATAFWD_SINGLE` fires `$error`. The guard is disarmed when the
+  forward episode ends (the UNBLOCK that leaves `DIR_FWD_WAIT`).
+- `tb_rtl_evidence/sby_k64/sva_l1_dir.sv`: the SVA `A_DATAFWD_SINGLE` - at most one DATAFWD in
+  flight per line per requester. The directory consumes the head of its RX mailbox only in
+  `DIR_FWD_WAIT`, so a cycle in which the head is a `MSG_DATAFWD` from requester X while the
+  directory is in `DIR_FWD_WAIT` is one DATAFWD of X being accepted; the checker counts those
+  per requester for the current episode and asserts the count never exceeds 1.
+- `QUESTIONS.md`: the Q29 confirmation block, with the decision-agent sign-off.
+
+Evidence (ad-hoc bench `/tmp/opencode/tb_dfw_dup.sv` - NOT a repo file, because R-D fixes the
+file scope; the bench drives the real `dir_ctrl`):
+
+```
+[TB] ---- step 1: GETS from tile 0 ----
+[TB] bank READ  addr=0x40
+[TB] state 4 reached after 1 cycle(s)                      <- DIR_MEM_WAIT
+[TB] state 2 reached after 1 cycle(s)                      <- DIR_E, owner=0
+[TB] ---- step 2: GETS from tile 1 -> DIR_FWD_WAIT ----
+[TB] state 5 reached after 1 cycle(s)                      <- DIR_FWD_WAIT
+[TB] req_tile=1
+[TB] ---- step 3: first DATAFWD from tile 0 (must be accepted) ----
+[TB] bank WRITE #1 addr=0x40 dirty=1
+[TB] after 1st DATAFWD: state=5 bank_writes=1
+[TB] ---- step 4: SECOND DATAFWD from tile 0 (must be dropped) ----
+ERROR: rtl/directory/dir_ctrl.sv:861: [A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x40 from tile 0 — dropped (Q29 reject-with-error)
+       Time: 615000  Scope: tb_dfw_dup.dut
+[TB] after 2nd DATAFWD: state=5 bank_writes=1
+[TB] RESULT: PASS - the duplicate DATAFWD was dropped (exactly 1 bank write)
+```
+
+The bank-write count stays at 1: the duplicate was consumed but **not applied** - that is
+"reject with error, not idempotent".
+
+**Formal assume deferred to the college machine.** The SVA states the property, but the
+environment assume (a requester never issues a second DATAFWD for the same line) is not in
+`fml_l1_dir.sv` yet, so the property is not provable until that assume is added on the
+college machine. No formal run was made locally (`sby` / `yosys` / `boolector` are not
+available here by agreement). The SVA itself was syntax-checked with verilator:
+
+```
+$ verilator --lint-only -Irtl/pkg --top-module sva_l1_dir rtl/pkg/tile_pkg.sv tb_rtl_evidence/sby_k64/sva_l1_dir.sv
+%Warning-WIDTHEXPAND: tb_rtl_evidence/sby_k64/sva_l1_dir.sv:135:33: Operator GTE expects 32 bits on the LHS, but LHS's VARREF 'dir_owner' generates 2 bits.
+%Error: Exiting due to 1 warning(s)
+```
+
+The only warning is the **pre-existing** A2.6 width warning from `31a38c8^` (the same warning
+appears on the unmodified file); the new `A_DATAFWD_SINGLE` block adds none.
+
+### Ruling R-C - the ram log becomes a tracked artifact
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| R-C | Done | `git add ram_history.md` ; `git commit` (R-C commit) ; the file holds one line per hour |
+
+`ram.log` was gitignored (`*.log` in `.gitignore`), so the hourly memory history was not in
+git at all. R-C renames it to **`ram_history.md`** - an append-only, tracked file with **one
+line per hour**. `.gitignore` was **not** touched: a runtime log name is the wrong artifact
+for a tracked file, and `ram_history.md` is not matched by `*.log`.
+
+The history that was in `ram.log` (2026-11-29 .. 2026-12-03, 40 entries) was converted to the
+one-line-per-entry form; the file keeps growing from here.
+
+### R-D - file scope of each ruling
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| R-D | Done | the table below; `git show --stat` for each commit is in the transcript |
+
+| ruling | files changed | notes |
+|---|---|---|
+| R-A | `rtl/directory/dir_ctrl.sv`, `rtl/FROZEN.md5`, `REPORT.md` | the new `rx_vc_occ_o` port + the occupancy assigns + the rebuilt frozen hash + the ruling note. Expected set was `dir_ctrl.sv + FROZEN.md5`; `REPORT.md` carries the note the ruling explicitly asked for. |
+| R-B | `rtl/directory/dir_ctrl.sv`, `rtl/FROZEN.md5`, `tb_rtl_evidence/sby_k64/sva_l1_dir.sv`, `QUESTIONS.md`, `REPORT.md` | the DATAFWD guard + `$error` in `dir_ctrl` (the **receiver** - `l1_mesi_ctrl.sv` is NOT touched), the SVA `A_DATAFWD_SINGLE`, the Q29 confirmation + sign-off, the rebuilt frozen hash, the ruling note. Expected set was `sva_l1_dir.sv + dir_ctrl.sv + QUESTIONS.md`; `FROZEN.md5` follows the `dir_ctrl` change and `REPORT.md` carries the note. |
+| R-C | `ram_history.md` | the renamed, append-only hourly log. `.gitignore` untouched, `ram.log` removed by the rename. |
+| evidence | `REPORT.md` | the V1-V7 block above. |
+
+Two deliberate deviations from the "expected" file lists, both forced by the rulings
+themselves: `FROZEN.md5` must be rebuilt whenever `dir_ctrl.sv` changes (R-A says so
+explicitly, and R-B changes `dir_ctrl.sv` too), and `REPORT.md` carries the two ruling notes
+the supervisor asked to be written there.
+
+`tb_rtl_evidence/sby_k64/sva_l1_dir.sv` carries other people's uncommitted B5 work in the
+worktree. The R-B commit stages **only** the `A_DATAFWD_SINGLE` block: the staged blob is
+the committed file plus the new block, and the B5 work stays uncommitted in the worktree
+(it is not swept in). `tb_rtl_evidence/sby_k64/fml_l1_dir.sv` is NOT touched by this round.
+
+No edits to `rtl/pkg/tile_pkg.sv`, `rtl/l1/l1_mesi_ctrl.sv`, `rtl/l2/l2_ctrl.sv`,
+`rtl/l2/l2_bank.sv`, `rtl/tile/intra_tile_mux.sv`, `rtl/tile/home_decode.sv`, `docs/` or
+`white_papers/`. No formal runs. Nothing is pushed.
 
 Holding for supervisor release of 2.3 acceptance.
