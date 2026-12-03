@@ -33,6 +33,10 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 24 | F3 (confirmation): attribution of the dirty white-paper files - none of it is from step 2.3 / R-A / R-B | Done | `git diff -- white_papers/final/FINAL_whitepaper_v3.0.md \| head -40` ; `git diff -- white_papers/final/SLICE_16_1.md \| head -20` ; `git log --oneline -2 -- white_papers/final/FINAL_whitepaper_v3.0.md` | see the F1-F5 section below (raw output verbatim) |
 | 25 | F4 (confirmation): the worktree `sva_l1_dir.sv` still contains A_DATAFWD_SINGLE (committed in `74c8c7a`); the concurrent B5 diff does not touch that block, so the B5 work needs no rebase | Done | `git diff -- tb_rtl_evidence/sby_k64/sva_l1_dir.sv \| head -40` ; `grep -n A_DATAFWD_SINGLE tb_rtl_evidence/sby_k64/sva_l1_dir.sv` | see the F1-F5 section below (raw output verbatim) |
 | 26 | F5 (ruling): F8 #10 - the mux may drop an input flit when a source FIFO is full only if every regression test asserts `ovf_* == 0` at end-of-test; **step 3.1 entry criteria: all test files must end with an `ovf_* == 0` check**. No RTL change | Done | `grep -n ovf_ rtl/tile/intra_tile_mux.sv` ; `grep -rn ovf tb_rtl_evidence/directed_intra_tile_mux/` | see the F5 section below and Q30 in `QUESTIONS.md` |
+| 27 | Step 3.1.1: the L1 tag array - 4 sets x 4 ways, per-way {valid, tag, dirty} + tree-PLRU (the `l2_bank` encoding), inside `rtl/l1/l1_mesi_ctrl.sv` (no extraction: the formal harnesses and the lint gate compile that file as one unit); new suite `tb_rtl_evidence/directed_l1_array/` (cold fill, dirty fill, PLRU victim, tag alias), red-first 4/4 FAIL against the scaffold, then 4/4 PASS | Done | `make -C tb_rtl_evidence/directed_l1_array` (red-first against `2dbaf90:rtl/l1/l1_mesi_ctrl.sv`, then green) ; `md5sum -c rtl/FROZEN.md5` | RED: `** TESTS=4 PASS=0 FAIL=4 SKIP=0                                      4820.01           0.05     102739.34  **` ; GREEN: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                                      4300.01           0.07      61806.97  **` ; FROZEN: `rtl/l1/l1_mesi_ctrl.sv: OK` ; the four failure traces and the full block are in the Step 3.1 section below |
+| 28 | Step 3.1.2: the mux meters the directory lane per VC - `dir_ctrl.rx_vc_occ_o` (R-A) wired into `intra_tile_mux`; a lane's credit is released when that VC's mailbox is empty (the head message consumed); the coarse global-empty bit is gone; the two occupancy tests added to the joint bench; red-first T12 FAIL against the unwired mux | Done | `make -C tb_rtl_evidence/directed_intra_tile_mux` (red-first with the unwired mux, then green) ; `... MODULE=test_l1_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` | RED (unwired mux): `** TESTS=11 PASS=10 FAIL=1 SKIP=0                                          3351.01           0.06      52053.73  **` ; GREEN unit: `** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.06      55653.29  **` ; GREEN joint: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1190.00           0.04      33259.85  **` ; GREEN 4x4: `** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.01      14148.34  **` ; the T12 failure trace and the full block are in the Step 3.1 section below |
+| 29 | Step 3.1.3: the F5/Q30 invariant - every mux test now ends with `ovf_l1 == 0 && ovf_dir == 0 && ovf_nic == 0` (the 3 negative-control `ovf_l1` assertions of T7 are kept); the joint bench's flags are exposed instead of `_unused` | Done (the `len_mismatch == 0` half of the ruling is **not** satisfiable: the mux raises the flag on body flits - filed as Q32, no RTL change) | `make -C tb_rtl_evidence/directed_intra_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` ; `... MODULE=test_l1_tile_mux` | unit: `** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.06      55653.29  **` ; 4x4: `** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.01      14148.34  **` ; joint: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1190.00           0.04      33259.85  **` (the invariant is inside those suites) ; the full block is in the Step 3.1 section below |
+| 30 | Q31 filed (docs count drift 134/134 vs the gate's 137/137 - not touched this round) ; Q32 filed (the mux's `len_mismatch` false positive on body flits) ; the hourly `ram_history.md` entry ; the final full regression + lint + FROZEN + gate | Done | `python3 scripts/verify_patch_set.py` ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `free -m` | GATE: `RESULT: PASS - 137/137 checks passed` ; LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: `rtl/pkg/tile_pkg.sv: OK` / `rtl/l1/l1_mesi_ctrl.sv: OK` / `rtl/directory/dir_ctrl.sv: OK` ; RAM: `2026-12-03 23:43:13 | step 3.1 round: 3.1.1 L1 array (red-first 4/4 FAIL -> 4/4 PASS), 3.1.2 per-VC credit release (red-first T12 FAIL -> 11/11 PASS), 3.1.3 ovf_* == 0 invariant | Mem total=15772 used=7777 free=3135 shared=938 buff/cache=6131 available=7995 | Swap total=7887 used=0 free=7887` ; every suite's `TESTS=` line is in the Step 3.1 section below |
 
 
 ## G1-explorer block (verbatim)
@@ -6641,4 +6645,375 @@ and cleared by reset). **No mux test ends with an `ovf_* == 0` check**, the 4x4 
 look at the flags, and the joint bench discards them (`_unused`). That is the gap the step-3.1
 entry criterion closes.
 
-Holding for supervisor release of 2.3 acceptance.
+### Step 3.1 - the L1 tag array, the per-VC credit release and the `ovf_* == 0` invariant
+
+Four commits on `rtl-build` (nothing pushed; `origin/main` is still `ca52bd3`):
+
+| commit | what |
+|---|---|
+| `2b70dca` | `test: L1 array red-first suite (step 3.1.1)` - the new suite alone, failing 4/4 against the scaffold |
+| `baca6a1` | `step 3.1.1: L1 array 4x4 tree-PLRU + tag array` - the RTL + the `rtl/FROZEN.md5` bump |
+| `3407256` | `step 3.1.2: per-VC credit release via rx_vc_occ_o (Q28 wired)` - the mux wiring + the occupancy tests |
+| `e0e10b2` | `step 3.1.3: ovf_* == 0 end-of-test invariant (F5 ruling Q30)` - the invariant in all three mux suites |
+
+#### 3.1.1 - the L1 tag array (4 sets x 4 ways, tree-PLRU, per-way {valid, tag, dirty})
+
+**Where the array lives, and why.** The array stays **inside `rtl/l1/l1_mesi_ctrl.sv`**; no
+new `l1_array.sv` was extracted. The reason is the file list, not taste: the formal harnesses
+(`tb_rtl_evidence/sby_k64/fml_l1_dir.sv`, `college_formal/`) and the lint gate
+(`lint/coding_rules.json`) compile `l1_mesi_ctrl.sv` as **one unit**, and both are owned by
+other rounds. Extracting would have broken their file lists (and the frozen-hash discipline
+around them) for ~100 lines of metadata that only the L1 uses. The array is therefore
+`way_valid/way_tag/way_dirty/way_state/way_data[L1_SETS][L1_WAYS]` + `plru[L1_SETS]` inside
+the existing module.
+
+**What changed inside the module.** The 9-state MESI FSM is **unchanged** (I, S, E, M + IS_D,
+IM_D, SM_D, MI_A, EI_A). `state` and `data_q` are now comb views of the current line
+(`way_state[cur_set][cur_way]` / `way_data[cur_set][cur_way]`), so the shadow model that peeks
+`dut.l1_0.data_q` (`tb/ref_model/shadow_l1_dir.py:213`) still resolves and `mesi_state` stays
+a single FSM. A context switch is a change of `(cur_set, cur_way)`; the lookup is by tag
+(lowest matching way wins); allocation is the first invalid way, else the PLRU victim.
+
+**The replacement policy is the one `l2_bank` already uses.** The tree encoding is copied
+verbatim from `rtl/l2/l2_bank.sv:82-116` (3 bits per set: root, the {0,1} child, the {2,3}
+child) and the PLRU is touched on install and on a read hit, exactly as `l2_bank` does it. The
+new suite derives the expected victim sequence from that encoding in Python instead of
+hard-coding it - the first hand-traced expectation in this round was wrong and the RTL was
+right.
+
+**Behavioural change to note (it is a change).** Before this step a miss always evicted the
+one line the L1 held; now a miss evicts only when the target set is full (and the victim is
+released first: PUTM for M, PUTS for E/S; E/M wait for the PUTACK before the miss goes out).
+Every committed test drives a single line per tile, so the suite is unaffected - but the
+semantics did change, and this is the change to review.
+
+**Red-first (4/4 FAIL against the scaffold `2dbaf90:rtl/l1/l1_mesi_ctrl.sv`):**
+
+```
+   330.00ns WARNING  cocotb.regression                  test_l1_array.test_cold_fill_s_hit_on_reread failed
+                                                        Traceback (most recent call last):
+                                                          File "/mnt/Code/visualstudio/Design-arch_multi-core/tb_rtl_evidence/directed_l1_array/test_l1_array.py", line 266, in test_cold_fill_s_hit_on_reread
+                                                            assert not tap.msgs(MSG_PUTS), "the second fill evicted the resident line"
+                                                        AssertionError: the second fill evicted the resident line
+                                                        assert not [{'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}]
+                                                         +  where [{'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}] = msgs(2)
+                                                         +    where msgs = <test_l1_array.Tap object at 0x7f03a1909550>.msgs
+
+  3840.00ns WARNING  cocotb.regression                  test_l1_array.test_dirty_fill_writeback_on_eviction failed
+                                                        Traceback (most recent call last):
+                                                          File "/mnt/Code/visualstudio/Design-arch_multi-core/tb_rtl_evidence/directed_l1_array/test_l1_array.py", line 325, in test_dirty_fill_writeback_on_eviction
+                                                            await fill(dut, tap, OTHER_SET, RDATA_B, excl=0, n_gets=0, n_rsp=1)
+                                                          File "/mnt/Code/visualstudio/Design-arch_multi-core/tb_rtl_evidence/directed_l1_array/test_l1_array.py", line 245, in fill
+                                                            assert await wait_until(dut, lambda: len(tap.msgs(want)) == n_gets + 1), \
+                                                                f"no GETS/GETM for {addr:#x}"
+                                                        AssertionError: no GETS/GETM for 0x80
+                                                        assert False
+
+  4490.01ns WARNING  cocotb.regression                  test_l1_array.test_plru_victim_on_fifth_fill failed
+                                                        Traceback (most recent call last):
+                                                          File "/mnt/Code/visualstudio/Design-arch_multi-core/tb_rtl_evidence/directed_l1_array/test_l1_array.py", line 367, in test_plru_victim_on_fifth_fill
+                                                            assert not tap.msgs(MSG_PUTS), "a victim was released before the set was full"
+                                                        AssertionError: a victim was released before the set was full
+                                                        assert not [{'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}, {'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}, {'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}]
+                                                         +  where [{'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}, {'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}, {'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}] = msgs(2)
+                                                         +    where msgs = <test_l1_array.Tap object at 0x7f03a18fae90>.msgs
+
+  4820.01ns WARNING  cocotb.regression                  test_l1_array.test_tag_alias_both_resident failed
+                                                        Traceback (most recent call last):
+                                                          File "/mnt/Code/visualstudio/Design-arch_multi-core/tb_rtl_evidence/directed_l1_array/test_l1_array.py", line 410, in test_tag_alias_both_resident
+                                                            assert not tap.msgs(MSG_PUTS), "the alias evicted the resident line"
+                                                        AssertionError: the alias evicted the resident line
+                                                        assert not [{'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}]
+                                                         +  where [{'msg': 2, 'src': 0, 'dst': 0, 'we': 0, ...}] = msgs(2)
+                                                         +    where msgs = <test_l1_array.Tap object at 0x7f03a1764d60>.msgs
+
+                                                        ** TEST                                                 STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        *************************************************************************************************************
+                                                        ** test_l1_array.test_cold_fill_s_hit_on_reread          FAIL         330.00           0.01      60147.27  **
+                                                        ** test_l1_array.test_dirty_fill_writeback_on_eviction   FAIL        3510.00           0.03     133598.08  **
+                                                        ** test_l1_array.test_plru_victim_on_fifth_fill          FAIL         650.00           0.01     106193.02  **
+                                                        ** test_l1_array.test_tag_alias_both_resident            FAIL         330.00           0.00     103650.11  **
+                                                        *************************************************************************************************************
+                                                        ** TESTS=4 PASS=0 FAIL=4 SKIP=0                                      4820.01           0.05     102739.34  **
+```
+
+**Green (the same suite against the new RTL):**
+
+```
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                      4300.01           0.07      61806.97  **
+```
+
+#### 3.1.2 - the mux meters the directory lane per VC (`rx_vc_occ_o` wired)
+
+**What changed (credit release only).** `rtl/tile/intra_tile_mux.sv` gained the port
+`dir_rx_vc_occ` (`logic [NUM_VCS-1:0][7:0]`, driven by `dir_ctrl.rx_vc_occ_o`, R-A) and lost
+the coarse `dir_rxq_empty` input, which is exactly `~|rx_vc_occ` - the per-VC occupancy
+subsumes it. The release condition became:
+
+```
+            // ---- the directory's per-VC mailbox is empty: release the credit --
+            // The head message of that VC has been consumed by the directory
+            // (its mailbox holds nothing), so that lane may hand over again.
+            for (int v = 0; v < NUM_VCS; v++)
+                if (dir_rx_vc_occ[v] == 8'd0) dir_msg_out[v] <= '0;
+```
+
+**Nothing else in the mux moved**: the routing (`route_of`), the packet-atomic output lock
+(`lock_dir/lock_nic/lock_l1`), the lane priorities and the round-robin source pick are
+byte-identical. The diff of the release is 4 lines and the port list is 1 line.
+
+**Why the old rule was wrong (Q28's residual gap):** the mux counted the messages it had
+handed over per VC and released **all four** counters only when `rxq_empty_o` said **all
+four** mailboxes were empty. A lane whose own mailbox was already empty stayed blocked
+because another VC was busy. With the per-VC occupancy the lane restarts as soon as its own
+mailbox is empty - the head message of that VC has been consumed.
+
+**Red-first (the unwired mux: the occupancy port present, the release still on the coarse
+global bit):**
+
+```
+  3351.01ns WARNING  cocotb.regression                  test_intra_tile_mux.test_T12_per_VC_credit_release failed
+                                                        Traceback (most recent call last):
+                                                          File "/mnt/Code/visualstudio/Design-arch_multi-core/tb_rtl_evidence/directed_intra_tile_mux/test_intra_tile_mux.py", line 533, in test_T12_per_VC_credit_release
+                                                            assert seen == [reqs[4]], \
+                                                                f"the held VC_REQ message must go out, got {len(seen)}"
+                                                        AssertionError: the held VC_REQ message must go out, got 0
+                                                        assert [] == [3302829850688]
+                                                        ** TEST                                                       STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        *******************************************************************************************************************
+                                                        ** test_intra_tile_mux.test_T1_dest_routing_not_address_home   PASS         111.00           0.00      54507.15  **
+                                                        ** test_intra_tile_mux.test_T2_putm_packet_to_dir              PASS         261.00           0.00      93294.02  **
+                                                        ** test_intra_tile_mux.test_T3_no_interleave                   PASS         461.00           0.02      29486.04  **
+                                                        ** test_intra_tile_mux.test_T4_single_flit_control             PASS         151.00           0.01      28410.15  **
+                                                        ** test_intra_tile_mux.test_T5_per_VC_independence             PASS         431.00           0.01      43233.94  **
+                                                        ** test_intra_tile_mux.test_T6_all_6_paths                     PASS         271.00           0.00      58589.10  **
+                                                        ** test_intra_tile_mux.test_T7_overflow_flag                   PASS         581.00           0.01      75657.76  **
+                                                        ** test_intra_tile_mux.test_T8_length_mismatch                 PASS         101.00           0.00      91241.04  **
+                                                        ** test_intra_tile_mux.test_T10_datafwd_single_copy_to_dir     PASS         261.00           0.00      89869.63  **
+                                                        ** test_intra_tile_mux.test_T11_dir_metering_credit            PASS         361.00           0.00      85846.65  **
+                                                        ** test_intra_tile_mux.test_T12_per_VC_credit_release          FAIL         361.00           0.00     109402.33  **
+                                                        *******************************************************************************************************************
+                                                        ** TESTS=11 PASS=10 FAIL=1 SKIP=0                                          3351.01           0.06      52053.73  **
+```
+
+**Green (the wired mux, the unit suite):**
+
+```
+** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.06      55653.29  **
+```
+
+**The occupancy tests the step asked for** are in the joint bench
+(`tb_rtl_evidence/directed_intra_tile_mux/test_l1_tile_mux.py`), where the directory is the
+real `dir_ctrl` and its `rx_vc_occ_o` is observable:
+
+- `test_L1_gets_occupies_dir_req_vc` - a GETS from tile 0 puts **1** into the directory's
+  VC_REQ mailbox; after the DATA response the mailbox is **0** again and the mux's VC_REQ
+  credit counter (a white-box probe, `mux_dir_credit_req`) is back to **0**.
+- `test_L1_datafwd_occupies_dir_resp_vc` - a forward episode: a remote tile's GETS ->
+  the directory's FWD_GETS to the owner -> the owner's **DATAFWD** puts **1** into the
+  directory's VC_RESP mailbox -> the directory sends the DATA to the requester -> the mailbox
+  is **0** again.
+
+```
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1190.00           0.04      33259.85  **
+```
+
+The 4x4 build (T9) is unaffected by the port change and still green:
+
+```
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.01      14148.34  **
+```
+
+#### 3.1.3 - the F5/Q30 invariant `ovf_* == 0`
+
+Every mux test now ends with an overflow check (`assert_clean()` in the unit and the joint
+suite, the four assertions inline in T9):
+
+- `test_intra_tile_mux.py`: `assert_clean(dut)` in T1-T6, T8, T10, T11, T12. **T7 is the
+  negative control** and keeps its three `ovf_l1` assertions (the flag must be SET when a
+  lane is full and cleared by reset) - it must not assert `== 0`.
+- `test_intra_tile_mux_4x4.py` (T9): the four assertions inline.
+- `test_l1_tile_mux.py`: `assert_clean(dut)` in all four tests; the joint bench's flags were
+  `_unused` (`tb_l1_tile_mux.sv:105`) and are now **outputs** of the bench, plus
+  `rx_oflow == 0` (the tile-level flag, which folds the directory's own overflow in).
+
+**The `len_mismatch == 0` half of the ruling is not satisfiable, and that is filed as Q32.**
+The mux checks `len_bad()` on every accepted flit that has the HEAD bit set
+(`rtl/tile/intra_tile_mux.sv:150-151`, the three sticky writes at `:320-328`), but a **body**
+flit carries raw line data, so its bit 41 is data, not framing. A line whose data has bit 41
+set therefore raises the flag although nothing is malformed - measured in T2 (body
+`0xDEADBEEFCAFEF00D`, bit 41 = 1 -> `len_mismatch = 0001`) and in the joint bench (the bank
+stub returns an all-ones line -> `len_mismatch = 0100`). The mux's own header comment
+(`:19-24`) says the opposite ("a body flit carries raw line data, so its framing bits cannot
+be read as framing"). The F5 ruling says "no RTL change in this round", so the flag logic
+was left alone and the finding was filed (`QUESTIONS.md` Q32). The **drop** evidence the
+ruling is about - `ovf_l1/ovf_dir/ovf_nic` - is implemented and clear in every test.
+
+```
+** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.06      55653.29  **
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.01      14148.34  **
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1190.00           0.04      33259.85  **
+```
+
+#### The final full regression (after all three sub-steps)
+
+```
+===== l1_array (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                      4300.01           0.07      61806.97  **
+
+===== intra_tile_mux (10) =====
+                                                        ** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.06      55653.29  **
+
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.01      14148.34  **
+
+===== l1_tile_mux joint (2) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1190.00           0.04      33259.85  **
+
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.02     107311.53  **
+
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.01      29371.89  **
+
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      90828.19  **
+
+===== dfw_dup (1) =====
+   510.00ns INFO     cocotb.tb_dfw_dup                  RESULT: PASS - the duplicate DATAFWD was dropped (exactly 1 bank write)
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                510.00           0.00     114392.15  **
+
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1550.00           0.02      80444.99  **
+
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2400.00           0.05      50235.08  **
+
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1530.00           0.03      48340.02  **
+
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1090.00           0.02      64321.72  **
+
+===== dir_evict (5) =====
+
+===== tb/directed joint_direct =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8790.01           0.16      55511.83  **
+
+===== tb/directed joint_mem =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                  2280.01           0.02      98409.62  **
+
+===== smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      28104.76  **
+
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     1980.01           0.03      73656.55  **
+
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5630.02           0.11      49910.26  **
+
+===== mutations (20) =====
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+
+===== lint (full) =====
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+
+===== gate =====
+[PASS] D3     D3: ledger row AN records the 5-round age-escape threshold                                                           
+[PASS] J1     every count the breakdown quotes for the verifier equals the count actually run                                      breakdown quotes [134, 134]; verifier runs 134
+[PASS] J3     A2.2 cites the mid-miss open item and that section-12 item exists                                                    A2.2 cites section-12 item 12
+[PASS] J2     the count the slice's exit criteria quote equals the count actually run                                              slice quotes 134; verifier runs 134
+```
+
+(`dir_evict (5)` is the print-only bench of the next block - it prints a trace instead of a
+`TESTS=` line; its output is pasted there. Every other suite's `TESTS=` line is above.)
+
+#### The multi-line behaviour change, checked against the only bench that drives two addresses
+
+`tb_rtl_evidence/directed_d2_unblock/tb_y3_d2.sv` (untracked, print-only) is the one bench
+that drives two addresses; it still runs to completion after the array change:
+
+```
+../../rtl/l1/l1_mesi_ctrl.sv:773: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+../../rtl/l1/l1_mesi_ctrl.sv:774: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+vvp sim_build/tb_y3_d2.vvp
+[CYC 5] noc_req_flit HEAD: MSG_GETM addr=0x40 (L1 state=L1_IM_D)
+[CYC 14] UNBLOCK enters txq: tx_cnt=0 tx_busy=0 tx_cur_msg=MSG_GETM
+[CYC 16] noc_req_flit HEAD: MSG_UNBLOCK addr=0x40 (L1 state=L1_M)
+[CYC 20] noc_req_flit HEAD: MSG_GETS addr=0x80 (L1 state=L1_IS_D)
+[CYC 25] noc_req_flit HEAD: MSG_INVACK addr=0xc0 (L1 state=L1_IS_D)
+[CYC 27] noc_req_flit HEAD: MSG_INVACK addr=0xd0 (L1 state=L1_IS_D)
+[CYC 29] noc_req_flit HEAD: MSG_INVACK addr=0xe0 (L1 state=L1_IS_D)
+[CYC 37] UNBLOCK enters txq: tx_cnt=0 tx_busy=0 tx_cur_msg=MSG_INVACK
+[CYC 39] noc_req_flit HEAD: MSG_UNBLOCK addr=0x80 (L1 state=L1_SM_D)
+[CYC 41] noc_req_flit HEAD: MSG_GETM addr=0x80 (L1 state=L1_SM_D)
+tb_y3_d2.sv:151: $finish called at 585000 (1ps)
+```
+
+#### The synthesis builds (no new `$error`; nothing added to either file)
+
+```
+$ grep -c '\$error' rtl/l1/l1_mesi_ctrl.sv rtl/tile/intra_tile_mux.sv
+rtl/l1/l1_mesi_ctrl.sv:0
+rtl/tile/intra_tile_mux.sv:0
+
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/l1_syn31.vvp rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv
+iverilog exit: 0
+--- non-sorry lines: 0
+
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/mux_syn31.vvp rtl/pkg/tile_pkg.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv
+iverilog exit (mux): 0
+--- non-sorry lines: 0
+```
+
+(The only iverilog output is the pre-existing `sorry: constant selects` notices; there is no
+"not synthesizable" warning and no `$error`.)
+
+#### The gate and the frozen hashes
+
+```
+$ python3 scripts/verify_patch_set.py | grep -E "RESULT|FAIL"
+RESULT: PASS - 137/137 checks passed
+```
+
+```
+$ md5sum -c rtl/FROZEN.md5
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+```
+
+`rtl/FROZEN.md5` was bumped for `rtl/l1/l1_mesi_ctrl.sv` only (`0bc0d48f...` ->
+`95e08efc6d9c74321c375accb5d55209`), in the same commit as the RTL.
+
+#### What is still open (not fixed this round)
+
+- **Q29's formal assume** - the `assume` about the duplicate DATAFWD is deferred to the
+  college machine; the RTL is the interim reject-with-error (R-B).
+- **Q31** - the count drift in `FINAL_whitepaper_v3.0.md` / `SLICE_16_1.md` (quotes 134/134 vs
+  the gate's 137/137). Owner: the docs agent (last commit `ca52bd3`). **Not touched**: the
+  docs and white-paper files carry another agent's uncommitted work.
+- **Q32** - the mux's `len_mismatch` false positive on body flits (the flag logic needs a
+  step that may change it).
+- **F8 weaknesses 4-9** - the NIC credits (step 4.1), one round-robin pointer per lane, 432
+  flits of storage, no formal runs, the joint bench uses a bank stub, the 4x4 build is
+  simulation-only.
+- **The `dir_ctrl` single-entry scaffold** - it holds one line, so a joint L1+dir bench can
+  never show more than one resident directory line; the multi-line L1 tests therefore drive
+  the directory from the test bench (`noc_mode = 1` in `tb_l1_array.sv`).
+
+Holding for supervisor release of step 3.1 acceptance.

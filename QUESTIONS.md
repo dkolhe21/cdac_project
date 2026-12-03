@@ -1117,3 +1117,51 @@ what condition is a drop acceptable?
 **Status:** APPLIED (ruling recorded; no RTL change) — the `ovf_* == 0` end-of-test check is
 a **step 3.1 entry criterion**, not a step-2.3 change.
 
+## Q31 | step 3.1 worker | count drift in FINAL_whitepaper_v3.0.md and SLICE_16_1.md: quotes 134/134 vs gate 137/137
+
+**Status:** OPEN — needs a W5-style correction commit when the concurrent docs work is
+quiesced. Owner: docs agent (last commit `ca52bd3`). Not touched this round (the docs and
+white-paper files carry another agent's uncommitted work).
+
+## Q32 | step 3.1.3 worker | the mux raises `len_mismatch` on BODY flits — a false positive that makes the F5/Q30 invariant unsatisfiable
+
+**Question.** Q30's ruling requires a mux test to end with `ovf_* == 0` **and**
+`len_mismatch == 0` where the signal is visible. Step 3.1.3 implemented the `ovf_* == 0`
+part, but `len_mismatch` cannot be held at 0 in the unit bench or in the joint bench: the
+mux checks `len_bad()` on **every accepted flit that has the HEAD bit set**, and a body
+flit carries raw line data — its bit 41 is data, not framing. A line whose data has bit 41
+set therefore raises the flag although nothing is malformed. Should the check be restricted
+to packet starts, or is the flag's scope "every flit with the HEAD bit set"?
+
+**Observed (measured this round).**
+- The check: `rtl/tile/intra_tile_mux.sv:150-151` (`len_bad`) and the three sticky-flag
+  writes at `:320-328`. Each write is gated on `*_flit[HDR_HEAD]` only — **not** on "this
+  flit starts a packet" (the mux knows that: `q_start` / `src_active`).
+- The mux's own header comment (`:19-24`) says the opposite: "a body flit carries raw
+  line data, so its framing bits cannot be read as framing". The length check does exactly
+  that.
+- Unit bench, T2 (a 9-flit PUTM with body `0xDEADBEEFCAFEF00D`): bit 41 of that body flit
+  is 1 → `len_mismatch = 0001` (lane VC_REQ) although the PUTM header carries
+  `LEN = 9 = msg_to_len(MSG_PUTM)`.
+- Joint bench, the local-GETS test: the bank stub returns an all-ones line, so every body
+  flit has bit 41 set → `len_mismatch = 0100` (lane VC_RESP).
+- The 4x4 test (T9) sends headers only, so its `len_mismatch == 0` check passes.
+
+**Impact.** The F5/Q30 ruling's drop evidence (`ovf_* == 0`) is implemented and passes
+everywhere (step 3.1.3). The `len_mismatch == 0` half of the ruling is **not** satisfiable
+without an RTL change to the flag logic — which this round's ruling explicitly forbids
+("the mux flags, it never repairs"; no RTL change in this round). The flag is a false
+positive, not a drop: `ovf_l1/ovf_dir/ovf_nic` are the drop evidence and they are clear in
+every test.
+
+**Options.**
+1. Restrict the length check to packet starts (the mux already tracks them) — one RTL
+   change, T8 (the negative control) still passes because its bad LEN is on a header.
+2. Keep the flag as it is and amend the ruling: the invariant is `ovf_* == 0` only.
+
+**Recommended resolution.** Option 1, in a step that is allowed to change the flag logic;
+option 2 for the current round (what step 3.1.3 did — the `ovf_*` half is implemented and
+the `len_mismatch` half is documented as unsatisfiable).
+
+**Status:** OPEN — filed by the step 3.1.3 worker; no RTL change made.
+
