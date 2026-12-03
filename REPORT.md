@@ -23,6 +23,7 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 14 | P1 - m3t3 critic: independent code review of the bank/ctrl/joint changes (frozen port list, tree-PLRU vs SPEC_SHEET:232, single-driver hand check, response routing under bank latency, commit scope, every acceptance command re-run) | Done (verdict: pass, 8 findings) | `python3 lint/check_rules.py --verilator` ; `md5sum -c rtl/FROZEN.md5` ; `make -C tb/directed` ; `make -C tb/directed MODULE=tb_l2_joint` ; `make -C tb_rtl_evidence/directed_l2_arb` ; `make -C tb/smoke` ; `make -C tb_rtl_evidence/directed_b10_putm` ; `make -C tb_rtl_evidence/directed_owner_evict` ; `make -C tb_rtl_evidence/directed_upgrade_race` ; `make -C tb_rtl_evidence/directed_vc0_fifo` ; `make -C tb_rtl_evidence/directed_d2_unblock` ; `make -C tb_self_test/l1_dir MODULE=test_f1_forward` ; `PYTHONPATH=../../tb/ref_model make -C tb_self_test/l1_dir MODULE=test_f2_f8` ; `python3 tb_self_test/l1_dir/run_mutations.py` ; `python3 scripts/verify_patch_set.py --dir white_papers/final` ; pre-1.3 joint re-run (FAIL) ; scratch probes `critic_plru.py`, `critic_routing.py` | see P1-critic block below (raw output verbatim) |
 | 15 | P1 - m3t2 worker 1.4 REWORK (gate finding F1): the R3 adapter of the joint top dropped a directory bank write - replaced the ONE-deep holding register by a depth-8 request queue + overflow flag + hit flag; new joint tests J5 (consecutive bank requests), J6 (six bank writes in a row), J7 (overflow reported) | Done (shown FAILING on the pre-fix adapter first) | `make -C tb/directed -f ../../.teamwork/scratch/m3t2/Makefile_prefix MODULE=tb_l2_joint SIM_BUILD=sim_build_prefix` (FAIL) ; `make -C tb/directed MODULE=tb_l2_joint` (PASS) ; `python3 lint/check_rules.py --verilator` ; `md5sum -c rtl/FROZEN.md5` ; `make -C tb/directed` ; `make -C tb_rtl_evidence/directed_l2_arb` ; `make -C tb/smoke` ; `make -C tb_rtl_evidence/directed_b10_putm` ; `make -C tb_rtl_evidence/directed_owner_evict` ; `make -C tb_rtl_evidence/directed_upgrade_race` ; `make -C tb_rtl_evidence/directed_vc0_fifo` ; `make -C tb_rtl_evidence/directed_d2_unblock` ; `make -C tb_self_test/l1_dir MODULE=test_f1_forward` ; `PYTHONPATH=../../tb/ref_model make -C tb_self_test/l1_dir MODULE=test_f2_f8` ; `python3 tb_self_test/l1_dir/run_mutations.py` ; `python3 scripts/verify_patch_set.py --dir white_papers/final` | see P1-1.4-rework block below (raw output verbatim) |
 | 16 | G1 - m1t3 critic re-dispatch (attempt 3): commit scope re-review on the MOVED branch tip (HEAD=9ed0693, G1=a0dd275) | Done (verdict: pass) | `git show --stat a0dd275` ; `git show --name-status --format='' a0dd275` ; `git diff --name-status main..a0dd275` ; `git diff --name-status main..rtl-build` ; `git diff --diff-filter=D --name-only main..rtl-build` ; `md5sum -c rtl/FROZEN.md5` ; `python3 lint/check_rules.py --verilator` ; `git status --porcelain` ; `git status --porcelain=v1 -uall \| wc -l` ; `git for-each-ref refs/remotes` ; non-scope dirt md5 re-comparison vs `.teamwork/scratch/m1t2/dirt_hashes_before.txt` ; single-driver grep on the committed `dir_ctrl.sv` | see G1-critic re-verification (attempt 3) block below (raw output verbatim) |
+| 17 | Step 2.3 re-submission: intra_tile_mux + home_decode, F1-F8 (red-first stub test, test-edit audit, real L1+mux+dir joint test, lint coverage, RX-depth/dir-metering question, DATAFWD routing question, protocol-family scrub, honest weaknesses) | Partial (F1, F2, F3, F4, F7, F8 Done; F5 and F6 Partial - the supervisor rulings are OPEN as Q28 and Q29) | `make -C tb_rtl_evidence/directed_intra_tile_mux MUX=/tmp/opencode/f1_stub_mux.sv` ; `... MUX=/tmp/opencode/old_mux_shim.sv` ; `... MODULE=test_intra_tile_mux_4x4 MUX=/tmp/opencode/f1_stub_mux.sv` ; `... MODULE=test_intra_tile_mux_4x4 MUX=/tmp/opencode/old_mux_shim.sv` ; `make -C tb_rtl_evidence/directed_intra_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` ; `... MODULE=test_l1_tile_mux MUX=/tmp/opencode/old_mux_shim.sv` ; `... MODULE=test_l1_tile_mux` ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 lint/check_rules.py --iverilog` ; `grep -rnE "\bCHI\b|TileLink\|\bACE\b\|\bLSE\b" rtl/tile/ tb_rtl_evidence/directed_intra_tile_mux/ QUESTIONS.md` | see the Step 2.3 F1-F8 section below (raw output verbatim) |
 
 
 ## G1-explorer block (verbatim)
@@ -5448,12 +5449,330 @@ The `/* verilator lint_off UNUSEDSIGNAL */` comment was removed from `l2_mem_ada
 
 No edits to `dir_ctrl.sv`, `l1_mesi_ctrl.sv`, `tile_pkg.sv`, `l2_ctrl.sv`, `l2_bank.sv`, `docs/`, or `white_papers/`.
 
-#### 2.2a design notes / limits
-
-- SIMULATION ONLY: flat 4M-line array (512-bit data + 1 written flag), not synthesizable.
-- Off the NoC: LLD channel only (`mem_rd/mem_wr/mem_addr/mem_wdata/mem_rdata/mem_ready`).
-- Read registered (1 cycle); write synchronous; `mem_ready=1` always.
-- Window `0x0000_0000-0x0FFF_FFFF` (256 MB); outside reads 0, writes ignored.
-- Double-driver hand-check: `mem` and `rdata_q` are written only in the single `always_ff`;
-  `in_window`, `idx`, `mem_rdata`, `mem_ready` are single continuous assigns.
 - Limit: behavioural memory persists across reset; recorded as Q26 in `QUESTIONS.md`.
+
+### Step 2.3 — intra_tile_mux + home_decode (re-submission with F1-F8)
+
+Scope of this re-submission: `rtl/tile/{home_decode,intra_tile_mux}.sv` (rewritten),
+`tb_rtl_evidence/directed_intra_tile_mux/` (10-test suite + a real 4x4 build + the
+L1+mux+dir joint bench), `lint/check_rules.py` (two new elaboration checks),
+`lint/verilator.vlt` (two waivers), `QUESTIONS.md` (Q28, Q29).
+No frozen or green module port changes; `rtl/FROZEN.md5` unchanged.
+The previous 2.3 text (commit `257bd2f`) is superseded by this section.
+
+#### 2.3 design as implemented
+
+- **Route by header DEST**, never by address home: `DEST[56+TILE_ID_W-1:56] == TILE_ID` is local.
+  `home_decode` is a pure combinational comparator, instantiated once per (source, VC) = 12x.
+- **Class split on the local path**: a local **dir-class** message (GETS, GETM, PUTS, PUTM,
+  UNBLOCK, INVACK, DATAFWD, DMA_WRITE) goes to the directory; a local **holder-class** message
+  (INV, FWD_GETS, FWD_GETM, DATA, PUTACK, DMA_ACK) goes to the L1. A remote message goes to the NIC.
+  The class comes from the HEAD message type, per `HLD_LLD_4x4_architecture.md:400/412-413`.
+- **4 per-VC lanes** (VC_REQ, VC_FWD, VC_RESP, VC_INV). The lane of a packet is `msg_to_vc()` of
+  its HEAD message; the body flits inherit it. One flit FIFO per (source, VC), depth
+  `4 * LINE_PKT_LEN = 36` flits.
+- **Packet-atomic**: the route is latched at the HEAD flit and held by a per-output lock until the
+  packet ends. The packet length comes from the header LEN field (1 flit when LEN==1, else
+  `LINE_PKT_LEN`), which is the rule `dir_ctrl` uses to reassemble (`dir_ctrl.sv:751`).
+- **Sticky flags**: `ovf_l1/ovf_dir/ovf_nic` (a source FIFO was full) and `len_mismatch`
+  (`HDR_LEN != msg_to_len(type)`). The mux flags, it never repairs.
+- **Directory metering**: `dir_ctrl` exports no per-VC occupancy, only the global `rxq_empty_o`,
+  so the mux counts the messages it handed over per lane, stops a lane at `dir_ctrl`'s
+  `RXQ_DEPTH = 4` and releases the counters when `dir_ctrl` reports its mailboxes empty.
+  The residual gap is recorded as **Q28**.
+- **NIC credits**: step 4.1; the mux uses plain valid/ready for 2.3.
+- The DATAFWD routing follows the dir-class rule (one copy, to the directory); the second-copy
+  question is recorded as **Q29** and is still OPEN.
+
+#### F1 - red-first evidence (new suite vs a stub, vs the old mux, then green)
+
+| Item | Status | Command + raw output |
+|---|---|---|
+| F1 | Done | `make -C tb_rtl_evidence/directed_intra_tile_mux MUX=/tmp/opencode/f1_stub_mux.sv` -> `TESTS=10 PASS=0 FAIL=10 SKIP=0` (every test red against an all-zero stub) ; `... MUX=/tmp/opencode/old_mux_shim.sv` -> `TESTS=10 PASS=7 FAIL=3 SKIP=0` (T2, T6, T11 red against the committed mux `257bd2f`) ; `... MODULE=test_intra_tile_mux_4x4 MUX=/tmp/opencode/f1_stub_mux.sv` -> `TESTS=1 PASS=0 FAIL=1` ; `... MODULE=test_intra_tile_mux_4x4 MUX=/tmp/opencode/old_mux_shim.sv` -> `TESTS=1 PASS=0 FAIL=1` ; green: `make -C tb_rtl_evidence/directed_intra_tile_mux` -> `TESTS=10 PASS=10 FAIL=0 SKIP=0` ; `... MODULE=test_intra_tile_mux_4x4` -> `TESTS=1 PASS=1 FAIL=0 SKIP=0`. Raw output: the F1a-F1f block below. |
+
+The stub and the shim live in `/tmp/opencode` (not in the repository). The shim wraps the
+committed mux `257bd2f` and exposes the new port list.
+
+#### F2 - test-edit audit (every test edited after its first run)
+
+| Old test (at `257bd2f`) | New test | Old assertion | New assertion | Why the assertion changed |
+|---|---|---|---|---|
+| `T1_dest_vs_addr_home` | `T1_dest_routing_not_address_home` | `l1_rsp_valid == 1` after one `RisingEdge`, for a DATA whose address home is tile 1 | exact flit on `l1_rsp` **and** `nic_req_valid == 0` **and** `dir_req_valid == 0`; plus the DEST=1 mirror case that must leave on the NIC | The old check could be satisfied by a stuck-valid mux and never checked where the flit did **not** go. The old header also declared a 9-flit message with LEN=1 (inconsistent framing); the new test uses a 1-flit PUTACK. The mux is buffered, so the old "check during the HEAD flit" timing was luck. |
+| `T2_header_routed_body` | `T2_putm_packet_to_dir` | `seen == 9` (a **count**) | `seen == [hdr] + body` (the whole 9-flit sequence) | A count cannot detect body-flit mixing. The sequence comparison is what makes the old mux red (F1b: T2 FAIL) - it was the old mux's body-flit lane-splitting bug. |
+| `T3_no_interleave` | `T3_no_interleave` | `seen == 18` (a count) | `seen == [hdr1]+body1+[hdr2]+body2` | Same reason: "no interleave" was never actually asserted, only counted. |
+| `T4_single_flit` | `T4_single_flit_control` | **no assertion at all** (only `log.info`) | GETS -> `dir_req` with the exact flit and nothing on the other two sinks; INV and PUTACK -> `l1_rsp` with the exact flit and nothing on the other two sinks | The old T4 was a smoke test. The new one checks the dir-class / holder-class split, which is the rule the mux must implement. |
+| `T5_per_VC_independence` | `T5_per_VC_independence` | a VC_RESP DATA reaches `l1_rsp` after flooding VC_REQ | the VC_REQ lane is **full** (`l1_req_ready == 0`) and the mux still offers the stalled packet (`dir_req_valid == 1`), and the VC_RESP response reaches `l1_rsp` with the exact flit | The old test never saturated the lane, so it did not prove independence - the old mux had no real per-lane buffer to fill. |
+| `T6_all_6_paths` | `T6_all_6_paths` | **no assertion at all** | each of the six paths: the right sink carries the exact flit, the other two sinks are idle | The old test asserted nothing: a mux that sent everything to one sink would pass. This is the test the old mux fails (F1b: T6 FAIL). |
+| `T7_overflow_flag` | `T7_overflow_flag` | 3 packets (27 flits) with the directory stalled -> `ovf_l1[VC_REQ] == 1`; reset clears it | 5 packets (**45 flits**) into the 36-flit lane -> `ovf_l1 & (1<<VC_REQ)`, `l1_req_ready == 0`, the flag survives further traffic, only a reset clears it | The lane is now 36 flits deep, so the old 27 flits no longer overflow - the test had to grow to 45 flits. Backpressure and stickiness were not checked before. |
+| `T8_length_mismatch` | `T8_length_mismatch` | PUTM with LEN=1 -> `len_mismatch[VC_REQ] == 1` | the same flag bit, **plus** the packet is still routed unmodified (the mux flags, it never repairs), **plus** the flag is sticky | The old test only looked at the flag; the new test also pins "flag, do not repair" and stickiness. |
+| `T9_TILE_ID_W_eq_4` | `T9_4x4_dest_routing` (separate file, separate compile) | `assert True` + "verified by code inspection" - a placeholder that proved nothing | a real 4x4 build (generated `tile_pkg` with `N = 4`, harness `TILE = 3`): DEST=15 must leave on the NIC - a 2-bit DEST would truncate 15 to 3 and wrongly read as this tile | The old T9 asserted nothing. The new T9 is a real 4x4 run and is red against both the stub and the old mux (F1c, F1d). |
+| - | `T10_datafwd_single_copy_to_dir` | - | the whole 9-flit DATAFWD arrives once on the directory port and **nothing** arrives on the L1 port | New coverage for the DATAFWD routing question (F6). The name pins today's behaviour so it cannot silently pass if the ruling changes. |
+| - | `T11_dir_metering_credit` | - | with `dir_rxq_empty = 0` only 4 messages reach the directory (`dir_ctrl`'s `RXQ_DEPTH`); after `dir_rxq_empty = 1` the held 5th message goes out | New coverage for the directory metering (F5). This is the test the old mux fails (F1b: T11 FAIL) - the old mux had no metering at all. |
+
+The testbench also changed with the new port list (`dir_rxq_empty`, `dir_rx_oflow`, `rx_oflow`),
+the `TILE` parameter, and the removal of the duplicated `_hdr` / `_body_flits` / `msg_to_len`
+helper definitions that the old file carried twice.
+
+#### F3 - real L1 + mux + dir_ctrl joint test
+
+| Item | Status | Command + raw output |
+|---|---|---|
+| F3 | Done | `make -C tb_rtl_evidence/directed_intra_tile_mux MODULE=test_l1_tile_mux MUX=/tmp/opencode/old_mux_shim.sv` -> `TESTS=2 PASS=1 FAIL=1` (`AssertionError: local GETS must not leave on NIC`) ; green: `... MODULE=test_l1_tile_mux` -> `TESTS=2 PASS=2 FAIL=0 SKIP=0`. Raw output: the F3a/F3b block below. |
+
+The bench (`tb_l1_tile_mux.sv`) instantiates the **real** frozen `l1_mesi_ctrl` and `dir_ctrl`
+around the mux and drives the directory's bank with a one-cycle stub. Two cases:
+
+- `test_L1_local_gets_reaches_dir_and_returns_DATA`: a core read miss on a local address goes
+  L1 -> mux -> directory, the directory fetches the line, the DATA travels back mux -> L1, the
+  L1 installs it and answers the core, and the L1's UNBLOCK reaches the directory, which commits
+  `DIR_E`. The bank returns an all-ones line, so the 512-bit payload is checked end to end - the
+  DATA body flits carry raw line data, whose DEST bits are garbage, so a mux that routes per
+  flit instead of per packet sends them to the wrong sink. The old mux fails exactly here.
+- `test_L1_remote_gets_leaves_on_NIC`: a core read miss on a remote address leaves on the NIC
+  with DEST=1 and MSG=GETS, and the local directory never sees it.
+
+The L1 ends in `L1_E`, not `L1_S`: the frozen directory grants an exclusive DATA on a `DIR_I`
+miss (`rtl/directory/dir_ctrl.sv:235`) and the frozen L1 maps `rx_excl` to `L1_E`
+(`rtl/l1/l1_mesi_ctrl.sv:412`). The shadow reference model agrees
+(`tb/ref_model/shadow_l1_dir.py:94`).
+
+#### F4 - lint coverage for the two new RTL files
+
+| Item | Status | Command + raw output |
+|---|---|---|
+| F4 | Done | `python3 lint/check_rules.py --verilator` -> `RESULT: PASS - 52/52 coding-rule checks passed` (was 51/51 before; the new `ELAB_MUX_V` check is the 52nd) ; `python3 lint/check_rules.py` -> `RESULT: PASS - 58/58` ; `python3 lint/check_rules.py --iverilog` -> `RESULT: PASS - 50/50`. Raw output: the F4 block below. |
+
+`lint/check_rules.py` gained two standalone elaboration checks, `ELAB_MUX` (iverilog) and
+`ELAB_MUX_V` (verilator `--lint-only -Wall -Irtl/pkg lint/verilator.vlt --top-module
+intra_tile_mux` over `tile_pkg.sv + home_decode.sv + intra_tile_mux.sv`). Both are green with
+zero warnings. `lint/verilator.vlt` gained two `UNUSEDSIGNAL` waivers for the two new files
+(the same pattern the house file already uses for `l2_mem_adapter`): the mux reads only part of
+each flit and the decoder reads only the DEST slice.
+
+#### F5 - RX depth / directory metering question
+
+| Item | Status | Command + raw output |
+|---|---|---|
+| F5 | Partial | `python3 lint/check_rules.py --verilator` -> `RESULT: PASS - 52/52` ; metering test `test_T11_dir_metering_credit` -> PASS (in the F1e block). The **rule itself** is only satisfied approximately - see Q28 in `QUESTIONS.md`. |
+
+`dir_ctrl` has four per-VC mailboxes of `RXQ_DEPTH = 4` (`rtl/directory/dir_ctrl.sv:103-111`)
+and a sticky `rx_oflow_o`, but it exports **no per-VC fullness**: the only occupancy signal on
+its port list is the global `rxq_empty_o` (`:853-854`, `:868`). The mux therefore keeps its own
+per-lane count, stops a lane at 4, and releases the counts when `rxq_empty_o` says the whole
+set drained. The mux can never overflow a mailbox, but the release is coarse: it frees all four
+lanes when the set as a whole is empty, so a lane may be held longer than the exact per-VC rule
+requires. The clean fix (exporting a per-VC occupancy vector) is a `dir_ctrl` port change and is
+not made in this step. Recorded as **Q28**.
+
+#### F6 - DATAFWD routing question
+
+| Item | Status | Command + raw output |
+|---|---|---|
+| F6 | Partial | `test_T10_datafwd_single_copy_to_dir` -> PASS (in the F1e block). The **ruling** on the second copy is still OPEN - see Q29 in `QUESTIONS.md`. |
+
+`MSG_DATAFWD` is dir-class (`HLD_LLD_4x4_architecture.md:400/412`) and the L1 sends it
+owner->home (`rtl/l1/l1_mesi_ctrl.sv:214-229`), so the mux routes exactly one copy to the
+directory and none to the L1. The test is named `test_T10_datafwd_single_copy_to_dir` on
+purpose: it pins today's behaviour, so a ruling that changes the receiver forces the test to
+change with it and cannot silently pass. Recorded as **Q29**.
+
+#### F7 - protocol-family scrub
+
+| Item | Status | Command + raw output |
+|---|---|---|
+| F7 | Done | `grep -rnE "\bCHI\b|TileLink|\bACE\b|\bLSE\b" rtl/tile/ tb_rtl_evidence/directed_intra_tile_mux/ QUESTIONS.md` -> `No matches found`. Raw output: the F7 block below. |
+
+No claim about any external coherence-protocol family is made in any file written for this
+step. Every protocol statement in the new RTL, tests and report is sourced from this
+repository: `rtl/pkg/tile_pkg.sv`, `rtl/l1/l1_mesi_ctrl.sv`, `rtl/directory/dir_ctrl.sv` and
+`cross-check-snapshot/HLD_LLD_4x4_architecture.md`. The one `TileLink` string in the repository
+is in `white_papers/final/FINAL_whitepaper_v3.0.md:939` (a future-memory-controller row) and is
+pre-existing; that file is not touched by this step.
+
+#### F8 - honest weaknesses
+
+| Item | Status | Command + raw output |
+|---|---|---|
+| F8 | Done | This table. The weaknesses below are the honest state of step 2.3. |
+
+1. **2.3 is not accepted.** The implementation and the evidence are complete; the supervisor
+   ruling on F5 (Q28) and F6 (Q29) is still open, and 2.4 has not been started.
+2. **The directory metering is approximate.** `dir_ctrl` exports no per-VC occupancy, so the
+   mux's credit is released by a global "all mailboxes empty" bit (Q28). It is conservative -
+   it can hold a lane longer than needed, but it cannot overflow a mailbox.
+3. **The DATAFWD receiver is an interim ruling** (Q29), not a confirmed one.
+4. **The NIC side has no credits.** The mux uses plain valid/ready on the NIC side; credit
+   control is step 4.1.
+5. **One shared round-robin pointer per lane, not per output.** A lane with a stalled sink and
+   another with a ready sink share the rotation, so fairness between the three sinks of one
+   lane is not per-sink. This is a deliberate simplicity trade-off, not a correctness issue.
+6. **The per-source FIFOs are 36 flits each (3 sources x 4 lanes = 432 flits of storage).**
+   That is simulation-scale, not FPGA-scale; P6 will need a different structure.
+7. **No formal runs.** `sby` / `yosys` / `boolector` were not run locally; they are deferred to
+   the college machine, as agreed.
+8. **The joint bench uses a one-cycle bank stub**, not `l2_bank` + `mem_tap`. The frozen
+   `dir_ctrl` sees a modelled bank line; the real bank path is covered by the step-1.4 and
+   step-2.2b suites, not by this bench.
+9. **The 4x4 build is a simulation build only.** `tile_pkg`'s `N` package parameter cannot be
+   overridden by the iverilog `-P` flag, so the Makefile generates a build-local copy with
+   `N = 4`; the canonical `rtl/pkg/tile_pkg.sv` is untouched.
+10. **The mux drops an input flit when a source FIFO is full** and raises the sticky
+    `ovf_*` flag. That is the specified behaviour (flag, do not repair), but it is a silent
+    data loss from the protocol's point of view; the flag is the only indication.
+
+#### 2.3 raw output
+
+##### F1a-F1f block (red-first, then green)
+
+```
+##### F1a: new 10-test suite vs an all-zero stub mux (must be all FAIL) #####
+                                                        ** test_intra_tile_mux.test_T1_dest_routing_not_address_home   FAIL          71.00           0.00      73525.91  **
+                                                        ** test_intra_tile_mux.test_T2_putm_packet_to_dir              FAIL         261.00           0.00     188474.60  **
+                                                        ** test_intra_tile_mux.test_T3_no_interleave                   FAIL         461.00           0.00     223842.04  **
+                                                        ** test_intra_tile_mux.test_T4_single_flit_control             FAIL          71.00           0.00     183626.23  **
+                                                        ** test_intra_tile_mux.test_T5_per_VC_independence             FAIL         421.00           0.00     197325.19  **
+                                                        ** test_intra_tile_mux.test_T6_all_6_paths                     FAIL          71.00           0.00     188777.57  **
+                                                        ** test_intra_tile_mux.test_T7_overflow_flag                   FAIL         511.00           0.00     195833.54  **
+                                                        ** test_intra_tile_mux.test_T8_length_mismatch                 FAIL          71.00           0.00     172211.39  **
+                                                        ** test_intra_tile_mux.test_T10_datafwd_single_copy_to_dir     FAIL         261.00           0.00     188274.60  **
+                                                        ** test_intra_tile_mux.test_T11_dir_metering_credit            FAIL         261.00           0.00     179742.66  **
+                                                        ** TESTS=10 PASS=0 FAIL=10 SKIP=0                                          2460.01           0.02     114303.09  **
+
+##### F1b: new 10-test suite vs the OLD committed mux (shim over 257bd2f) #####
+                                                        ** test_intra_tile_mux.test_T1_dest_routing_not_address_home   PASS         111.00           0.00      34922.11  **
+                                                        ** test_intra_tile_mux.test_T2_putm_packet_to_dir              FAIL         261.00           0.00     105668.57  **
+                                                        ** test_intra_tile_mux.test_T3_no_interleave                   PASS         461.00           0.00     135209.29  **
+                                                        ** test_intra_tile_mux.test_T4_single_flit_control             PASS         151.00           0.00     157117.20  **
+                                                        ** test_intra_tile_mux.test_T5_per_VC_independence             PASS         431.00           0.00     157254.16  **
+                                                        ** test_intra_tile_mux.test_T6_all_6_paths                     FAIL         191.00           0.00     163034.80  **
+                                                        ** test_intra_tile_mux.test_T7_overflow_flag                   PASS         581.00           0.00     147198.84  **
+                                                        ** test_intra_tile_mux.test_T8_length_mismatch                 PASS         101.00           0.00     147220.02  **
+                                                        ** test_intra_tile_mux.test_T10_datafwd_single_copy_to_dir     PASS         261.00           0.00     142355.12  **
+                                                        ** test_intra_tile_mux.test_T11_dir_metering_credit            FAIL         261.00           0.00     170425.61  **
+                                                        ** TESTS=10 PASS=7 FAIL=3 SKIP=0                                           2810.01           0.03      97172.92  **
+
+##### F1c: new 4x4 test vs the all-zero stub mux (must FAIL) #####
+                                                        ** test_intra_tile_mux_4x4.test_T9_4x4_dest_routing   FAIL          71.00           0.00      77773.27  **
+                                                        ** TESTS=1 PASS=0 FAIL=1 SKIP=0                                     71.00           0.00      33591.74  **
+
+##### F1d: new 4x4 test vs the OLD committed mux (shim over 257bd2f) #####
+                                                        ** test_intra_tile_mux_4x4.test_T9_4x4_dest_routing   FAIL          71.00           0.00      65219.77  **
+                                                        ** TESTS=1 PASS=0 FAIL=1 SKIP=0                                     71.00           0.00      31130.74  **
+
+##### F1e: GREEN - new 10-test suite vs the NEW mux #####
+                                                        ** test_intra_tile_mux.test_T1_dest_routing_not_address_home   PASS         111.00           0.00      59350.42  **
+                                                        ** test_intra_tile_mux.test_T2_putm_packet_to_dir              PASS         261.00           0.00      95164.51  **
+                                                        ** test_intra_tile_mux.test_T3_no_interleave                   PASS         461.00           0.00     104863.27  **
+                                                        ** test_intra_tile_mux.test_T4_single_flit_control             PASS         151.00           0.00      98814.68  **
+                                                        ** test_intra_tile_mux.test_T5_per_VC_independence             PASS         431.00           0.01      81552.81  **
+                                                        ** test_intra_tile_mux.test_T6_all_6_paths                     PASS         271.00           0.00      91878.17  **
+                                                        ** test_intra_tile_mux.test_T7_overflow_flag                   PASS         581.00           0.01      97726.82  **
+                                                        ** test_intra_tile_mux.test_T8_length_mismatch                 PASS         101.00           0.00     107576.93  **
+                                                        ** test_intra_tile_mux.test_T10_datafwd_single_copy_to_dir     PASS         261.00           0.00      96799.53  **
+                                                        ** test_intra_tile_mux.test_T11_dir_metering_credit            PASS         361.00           0.00     128532.69  **
+                                                        ** TESTS=10 PASS=10 FAIL=0 SKIP=0                                          2990.01           0.03      90257.13  **
+
+##### F1f: GREEN - 4x4 test (T9) vs the NEW mux #####
+                                                        ** test_intra_tile_mux_4x4.test_T9_4x4_dest_routing   PASS         131.00           0.00      52992.61  **
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      47273.65  **
+```
+
+##### F3a-F3b block (joint L1 + mux + dir_ctrl)
+
+```
+##### F3a: RED - L1 + mux + dir_ctrl joint bench vs the OLD committed mux (shim) #####
+                                                        AssertionError: local GETS must not leave on NIC
+                                                        ** test_l1_tile_mux.test_L1_local_gets_reaches_dir_and_returns_DATA   FAIL         140.00           0.00      84066.61  **
+                                                        ** test_l1_tile_mux.test_L1_remote_gets_leaves_on_NIC                 PASS          90.00           0.00     102228.58  **
+                                                        ** TESTS=2 PASS=1 FAIL=1 SKIP=0                                                    230.00           0.00      57412.25  **
+
+##### F3b: GREEN - L1 + mux + dir_ctrl joint bench vs the NEW mux #####
+                                                        ** test_l1_tile_mux.test_L1_local_gets_reaches_dir_and_returns_DATA   PASS         290.00           0.00      72851.33  **
+                                                        ** test_l1_tile_mux.test_L1_remote_gets_leaves_on_NIC                 PASS         100.00           0.00      92077.72  **
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                                    390.00           0.01      69303.77  **
+```
+
+##### F4 block (lint coverage)
+
+```
+$ python3 lint/check_rules.py --verilator | tail -6
+[PASS] ELAB_L2_V l2_ctrl+l2_bank  verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+[PASS] ELAB_MEM_TAP_V mem_tap          verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+[PASS] ELAB_L2_ADP_V l2_mem_adapter   verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+
+$ python3 lint/check_rules.py | tail -3
+[PASS] ELAB_MUX home_decode+intra_tile_mux iverilog exit 0 (10 line(s))
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RESULT: PASS - 58/58 coding-rule checks passed
+
+$ python3 lint/check_rules.py --iverilog | tail -2
+[PASS] ELAB_MUX home_decode+intra_tile_mux iverilog exit 0 (10 line(s))
+RESULT: PASS - 50/50 coding-rule checks passed
+```
+
+##### F7 block (protocol-family scrub)
+
+```
+$ grep -rnE "\bCHI\b|TileLink|\bACE\b|\bLSE\b" rtl/tile/ tb_rtl_evidence/directed_intra_tile_mux/ QUESTIONS.md
+No matches found
+```
+
+#### Full regression
+
+```
+===== intra_tile_mux (10) =====
+                                                        ** TESTS=10 PASS=10 FAIL=0 SKIP=0                                          2990.01           0.03      89783.42  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      45502.64  **
+===== l1_tile_mux joint (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                                    390.00           0.01      71297.82  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.01     122235.92  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00     100535.35  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      96378.01  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1550.00           0.01     147204.50  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2400.00           0.03      84300.14  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1530.00           0.01     119834.07  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1090.00           0.02      72399.47  **
+===== dir_evict (d2_unblock) =====
+tb_y3_d2.sv:151: $finish called at 585000 (1ps)
+===== tb/directed joint_direct =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8790.01           0.11      83082.06  **
+===== tb/directed joint_mem =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                  2280.01           0.02     109146.94  **
+===== smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      31475.83  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     1980.01           0.02      86097.05  **
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5630.02           0.06      92436.11  **
+===== mutations (20) =====
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+The `f1_forward` result (1 PASS + 2 FAIL) is the documented baseline: the two negative controls
+assert that an injected fault IS present, so they MUST fail against correct RTL.
+
+No edits to `dir_ctrl.sv`, `l1_mesi_ctrl.sv`, `tile_pkg.sv`, `l2_ctrl.sv`, `l2_bank.sv`, `docs/`,
+or `white_papers/`. No formal runs.
+
+Holding for supervisor release of 2.3 acceptance.

@@ -950,3 +950,83 @@ and passes on the fixed one.
 follow-up). No `l2_bank` port change needed.
 
 **E3. Assumption (breaks if bank latency or outstanding count changes):** The victim address capture assumes the bank presents `req_ready = !busy` (exactly one request in flight). The victim arriving in the cycle after `bank_accept` belongs to that request. If bank latency increases (registered response >1 cycle) or the bank supports multiple outstanding requests, this assumption breaks and a `victim_set` or explicit `victim_addr` output from `l2_bank` would be required. Test `test_i_two_requests_different_sets_victim` verifies correct behavior under this assumption.
+
+## Q28 | step 2.3 worker | `dir_ctrl` does not export its per-VC RX occupancy — the mux cannot meter per lane exactly
+
+**Question.** The supervisor's step-2.3 rule is "the mux feeds one flit/cycle into `dir_ctrl` and
+stops when that VC's RX queue could overflow". `dir_ctrl` has four per-VC mailboxes of
+`RXQ_DEPTH = 4` entries each (`rtl/directory/dir_ctrl.sv:103-111`, `rxq_cnt[4]`) and a sticky
+`rx_oflow_o` (`:759`, `:775`, `:800`). But it exports **no per-VC fullness**: the only occupancy
+signal on its port list is `rxq_empty_o` (`:853-854`, `:868`), a single bit that is true only when
+**all four** mailboxes are empty. `rxq_cnt` is internal. How should the mux satisfy a per-VC rule
+with a global emptiness bit?
+
+**Observed.**
+- `dir_ctrl` has no ready/acknowledge on `noc_req_valid`; it consumes a message when the packet's
+  last flit arrives (`rx_publish` `:806-818`, `rx_push_vc = msg_to_vc(msg)` `:813`).
+- The VC of a message is derived from the **message type**, not from the header VC field
+  (`tile_pkg.sv:188-197`), so the mux can predict the mailbox a message will land in.
+- `rxq_empty_o` is asserted only when all four counters are zero.
+
+**Implemented in 2.3 (interim):** the mux keeps its own per-VC counter of messages handed to
+`dir_ctrl`, stops a lane at `DIR_RXQ_DEPTH = 4`, and releases the whole set of counters when
+`dir_rxq_empty` (wired to `dir_ctrl.rxq_empty_o`) is asserted. Test
+`test_T11_dir_metering_credit` shows the 5th message is held while the directory reports a
+non-empty mailbox set, and leaves when it reports empty.
+
+**Residual gap (honest).** The release is coarse: the mux frees **all four** lanes when **any**
+drain makes the whole set empty, so between two drains a lane may be held even though its own
+mailbox has room. Worst case the mux is more conservative than the rule, never less. It can never
+overflow a mailbox: the mux hands over at most 4 messages per lane between two `rxq_empty`
+assertions, and the mailbox holds 4.
+
+**Options.**
+1. Keep the interim credit (no `dir_ctrl` change). Conservative, never overflows, may under-use
+   a lane.
+2. Export a per-VC occupancy vector from `dir_ctrl` — a `dir_ctrl` port change, forbidden by the
+   frozen-port rule without a separate approved step.
+3. Export a 2-bit count per VC (worse port cost than option 2).
+
+**Recommended resolution.** Option 1 for 2.3, with option 2 raised as the clean fix when a
+`dir_ctrl` port change is next approved. No `dir_ctrl` edit was made in this step.
+
+**Status:** OPEN — interim metering implemented; the exact per-VC rule needs either a port change
+or an explicit ruling that the global-empty credit is acceptable.
+
+## Q29 | step 2.3 worker | DATAFWD is routed to the directory — is a second, directory-side copy required?
+
+**Question.** `MSG_DATAFWD` is a **dir-class** message: the LLD routing table puts it in the
+"To local L2 directory controller" group (`cross-check-snapshot/HLD_LLD_4x4_architecture.md:400`,
+`:412`), and the L1 sends it owner→home (`rtl/l1/l1_mesi_ctrl.sv:214-229`). The mux therefore
+routes one DATAFWD copy to the directory. But the DATAFWD carries the **line payload**
+(`msg_to_len(MSG_DATAFWD) = 9`, `tile_pkg.sv:199-203`), and the directory needs that payload to
+update its line. Does the *holder* also need a copy, or is the single directory-side copy the
+complete delivery?
+
+**Observed.**
+- The L1 issues exactly one DATAFWD per forwarded line (`l1_mesi_ctrl.sv:214/216/218` clean,
+  dirty, defensive), with `HDR_WE` carrying the dirty bit.
+- `dir_ctrl` consumes a DATAFWD in `DIR_E`/owner states (`dir_ctrl.sv:295`) and in the
+  `DIR_FWD_WAIT` absorption path; it does not echo it to the L1.
+- The mux has no second delivery point for a dir-class message: `DEST == TILE_ID` + dir-class goes
+  to the directory, `DEST != TILE_ID` goes to the NIC, and a holder-class message for this tile
+  goes to the L1. A DATAFWD is dir-class, so it never reaches the L1.
+
+**Implemented in 2.3 (interim):** exactly one copy, to the directory. Test
+`test_T10_datafwd_single_copy_to_dir` asserts the whole 9-flit packet arrives at the directory
+port and **nothing** arrives on the L1 port. The test is deliberately named after today's
+behaviour, so a ruling that changes the receiver forces the test to change with it — it cannot
+silently pass under a different ruling.
+
+**Options.**
+1. Keep one copy (directory only). The directory owns the line and is the only consumer of the
+   forwarded payload.
+2. Deliver two copies (directory + holder). Needs a second sink and a duplication rule; the
+   holder has no use for the payload in the LLD flow.
+3. Split the payload: header to the directory, body elsewhere. Not expressible in the current
+   packet format.
+
+**Recommended resolution.** Option 1, but the supervisor must confirm it. Until then the routing
+is recorded as interim and the test name pins it.
+
+**Status:** OPEN — the mux implements option 1; the supervisor ruling is required to close it.

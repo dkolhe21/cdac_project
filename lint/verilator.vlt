@@ -1,3 +1,5 @@
 `verilator_config
 lint_off -rule UNUSEDPARAM -file "rtl/pkg/tile_pkg.sv"
 lint_off -rule UNUSEDSIGNAL -file "rtl/l2/l2_mem_adapter.sv"
+lint_off -rule UNUSEDSIGNAL -file "rtl/tile/home_decode.sv"
+lint_off -rule UNUSEDSIGNAL -file "rtl/tile/intra_tile_mux.sv"

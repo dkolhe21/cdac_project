@@ -233,6 +233,37 @@ def main():
                 results.append(("FAIL", "ELAB_L2_ADP_V", "l2_mem_adapter",
                                 f"exit {rc}; " + "; ".join(errs[:3])))
 
+    # Standalone elaboration check for home_decode + intra_tile_mux (step 2.3)
+    if args.module in (None, "intra_tile_mux"):
+        if do_i:
+            rc, out = run(
+                ["iverilog", "-g2012", "-Wall", "-Irtl/pkg", "-o", "/tmp/mux_elab",
+                 "rtl/pkg/tile_pkg.sv", "rtl/tile/home_decode.sv",
+                 "rtl/tile/intra_tile_mux.sv"],
+                REPO,
+            )
+            if rc == 0:
+                results.append(("PASS", "ELAB_MUX", "home_decode+intra_tile_mux",
+                                f"iverilog exit 0 ({len(out.splitlines())} line(s))"))
+            else:
+                results.append(("FAIL", "ELAB_MUX", "home_decode+intra_tile_mux",
+                                f"exit {rc}; " + " | ".join(out.splitlines()[:3])))
+        if do_v:
+            rc, out = run(
+                ["verilator", "--lint-only", "-Wall", "-Irtl/pkg",
+                 "lint/verilator.vlt", "--top-module", "intra_tile_mux",
+                 "rtl/pkg/tile_pkg.sv", "rtl/tile/home_decode.sv",
+                 "rtl/tile/intra_tile_mux.sv"],
+                REPO,
+            )
+            errs = [l for l in out.splitlines() if "%Error" in l or "%Warning" in l]
+            if rc == 0 and not errs:
+                results.append(("PASS", "ELAB_MUX_V", "home_decode+intra_tile_mux",
+                                "verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors"))
+            else:
+                results.append(("FAIL", "ELAB_MUX_V", "home_decode+intra_tile_mux",
+                                f"exit {rc}; " + "; ".join(errs[:3])))
+
     for status, rid, name, detail in results:
         print(f"[{status}] {rid:<5} {name:<16} {detail}")
     nfail = sum(1 for s, *_ in results if s == "FAIL")

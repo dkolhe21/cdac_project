@@ -1,6 +1,11 @@
 `timescale 1ns/1ps
 // tb_intra_tile_mux.sv — test harness for intra_tile_mux + home_decode.
-module tb_intra_tile_mux import tile_pkg::*; (
+//
+// One top, parameterised by the tile id: the 2x2 build uses TILE=0, the 4x4
+// build (N=4, see the Makefile) overrides it with -P to TILE=3.
+module tb_intra_tile_mux import tile_pkg::*; #(
+    parameter bit [TILE_ID_W-1:0] TILE = '0
+) (
     input  logic                  clk,
     input  logic                  rst_n,
     // L1 side
@@ -17,6 +22,8 @@ module tb_intra_tile_mux import tile_pkg::*; (
     input  logic                  dir_rsp_valid,
     input  logic [FLIT_W-1:0]     dir_rsp_flit,
     output logic                  dir_rsp_ready,
+    input  logic                  dir_rxq_empty,   // dir_ctrl.rxq_empty_o
+    input  logic                  dir_rx_oflow,    // dir_ctrl.rx_oflow_o
     // NIC side
     output logic                  nic_req_valid,
     output logic [FLIT_W-1:0]     nic_req_flit,
@@ -28,11 +35,12 @@ module tb_intra_tile_mux import tile_pkg::*; (
     output logic [3:0]            ovf_l1,
     output logic [3:0]            ovf_dir,
     output logic [3:0]            ovf_nic,
-    output logic [3:0]            len_mismatch
+    output logic [3:0]            len_mismatch,
+    output logic                  rx_oflow
 );
 
     intra_tile_mux #(
-        .TILE_ID (2'd0)
+        .TILE_ID(TILE)
     ) dut (
         .clk           (clk),
         .rst_n         (rst_n),
@@ -48,6 +56,8 @@ module tb_intra_tile_mux import tile_pkg::*; (
         .dir_rsp_valid (dir_rsp_valid),
         .dir_rsp_flit  (dir_rsp_flit),
         .dir_rsp_ready (dir_rsp_ready),
+        .dir_rxq_empty (dir_rxq_empty),
+        .dir_rx_oflow  (dir_rx_oflow),
         .nic_req_valid (nic_req_valid),
         .nic_req_flit  (nic_req_flit),
         .nic_req_ready (nic_req_ready),
@@ -57,7 +67,8 @@ module tb_intra_tile_mux import tile_pkg::*; (
         .ovf_l1        (ovf_l1),
         .ovf_dir       (ovf_dir),
         .ovf_nic       (ovf_nic),
-        .len_mismatch  (len_mismatch)
+        .len_mismatch  (len_mismatch),
+        .rx_oflow      (rx_oflow)
     );
 
 endmodule

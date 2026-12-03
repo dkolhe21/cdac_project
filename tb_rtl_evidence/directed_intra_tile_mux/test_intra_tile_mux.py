@@ -1,22 +1,29 @@
-"""Directed cocotb tests for STEP 2.3: intra_tile_mux + home_decode.
+"""Directed cocotb tests for STEP 2.3: intra_tile_mux (+ home_decode).
 
-T1: Response with DEST != address home goes to DEST tile
-T2: 9-flit PUTM header routed, body follows same path, no interleave
-T3: Two 9-flit packets on same VC back-to-back, no body flit mixing
-T4: Single-flit control messages (GETS, INV, PUTACK) — 1 flit only
-T5: Per-VC independence — VC_REQ busy, VC_RESP passes
-T6: All 6 paths exercise
-T7: Overflow flag — push beyond buffer depth
-T8: Length mismatch flag — HDR_LEN != msg_to_len(type)
-T9: TILE_ID_W=4 parameterized test
+T1  the route follows the header DEST, never the address home
+T2  a 9-flit PUTM leaves as one packet on the directory port
+T3  two 9-flit packets back-to-back: no body-flit mixing
+T4  single-flit control messages: GETS -> dir, INV/PUTACK -> L1
+T5  per-VC independence: a stalled VC_REQ does not block VC_RESP
+T6  all six source/destination paths
+T7  sticky overflow flag when a source FIFO is full
+T8  sticky length-mismatch flag (HDR_LEN != msg_to_len(type)); the mux flags,
+    it never repairs the packet
+T9  TILE_ID_W=4 (4x4) build - separate compile, see test_intra_tile_mux_4x4.py
+T10 DATAFWD: exactly one copy, to the directory (ruling still open - see Q29)
+T11 directory metering: the mux stops a VC at dir_ctrl's RXQ_DEPTH and
+    restarts it when the directory reports its mailboxes empty
+
+The mux is buffered: a flit offered on an input port is latched, and the
+matching output shows it one clock edge later. Every assertion below is
+written against that behaviour.
 """
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge, ClockCycles
+from cocotb.triggers import RisingEdge, Timer
 
 # tile_pkg encodings
 FLIT_W = 64
-TILE_ID_W = 2
 LINE_BITS = 512
 
 MSG_GETS, MSG_GETM, MSG_PUTS, MSG_PUTM = 0x0, 0x1, 0x2, 0x3
@@ -29,6 +36,16 @@ HDR_DEST_LO, HDR_SRC_LO, HDR_MSG_LO, HDR_VC_LO = 56, 48, 44, 42
 HDR_HEAD, HDR_TAIL, HDR_WE, HDR_EXCL, HDR_LEN_LO, HDR_LEN_HI = 41, 40, 39, 38, 32, 37
 HDR_ADDR_LO = 0
 
+# tile_pkg: HOME_LO = 11, HOME_HI = 12 for the 2x2 build
+TILE_ID_W = 2
+TILE_ID = 0                       # this tile
+ADDR_HOME0 = 0x0040               # addr[12:11] = 00 -> home tile 0 (local)
+ADDR_HOME1 = 0x0800               # addr[12:11] = 01 -> home tile 1 (remote)
+
+# the mux FIFO depth, in flits, per (source, VC)
+QDEPTH = 4 * 9                    # 4 packets of 9 flits
+
+
 def _hdr(msg, src, dst, vc, addr, we=0, excl=0, length=1):
     h = 0
     h |= (dst & ((1 << TILE_ID_W) - 1)) << HDR_DEST_LO
@@ -43,13 +60,16 @@ def _hdr(msg, src, dst, vc, addr, we=0, excl=0, length=1):
     h |= (addr & 0xFFFF_FFFF) << HDR_ADDR_LO
     return h
 
+
 def _body_flits(data):
     return [(data >> (i * 64)) & ((1 << 64) - 1) for i in range(8)]
+
 
 def msg_to_len(m):
     if m in (MSG_PUTM, MSG_DATA, MSG_DATAFWD):
         return 9
     return 1
+
 
 async def reset(dut):
     dut.rst_n.value = 0
@@ -60,245 +80,354 @@ async def reset(dut):
     dut.dir_rsp_valid.value = 0
     dut.dir_rsp_flit.value = 0
     dut.dir_rsp_ready.value = 1
+    dut.dir_rxq_empty.value = 1      # the directory's mailboxes are empty
+    dut.dir_rx_oflow.value = 0
     dut.nic_req_ready.value = 1
     dut.nic_rsp_valid.value = 0
     dut.nic_rsp_flit.value = 0
     dut.nic_rsp_ready.value = 1
-    await ClockCycles(dut.clk, 4)
-    dut.rst_n.value = 1
-    await ClockCycles(dut.clk, 2)
-
-async def _send_flit(dut, port, flit):
-    valid_port = getattr(dut, port + '_valid')
-    flit_port = getattr(dut, port + '_flit')
-    ready_port = getattr(dut, port + '_ready')
-    valid_port.value = 1
-    flit_port.value = flit
-    await RisingEdge(dut.clk)
-    while int(ready_port.value) == 0:
+    await Timer(1, unit="ns")
+    for _ in range(4):
         await RisingEdge(dut.clk)
-    valid_port.value = 0
-    flit_port.value = 0
+    await Timer(1, unit="ns")
+    dut.rst_n.value = 1
+    for _ in range(2):
+        await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
 
-async def _send_packet(dut, port, msg, src, dst, vc, addr, data=0, we=0, excl=0, length=9):
-    await _send_flit(dut, port, _hdr(msg, src, dst, vc, addr, we, excl, length))
-    for bf in _body_flits(data):
-        await _send_flit(dut, port, bf)
 
-def _hdr(msg, src, dst, vc, addr, we=0, excl=0, length=1):
-    h = 0
-    h |= (dst & ((1 << TILE_ID_W) - 1)) << HDR_DEST_LO
-    h |= (src & ((1 << TILE_ID_W) - 1)) << HDR_SRC_LO
-    h |= (msg & 0xF) << HDR_MSG_LO
-    h |= (vc & 0x3) << HDR_VC_LO
-    h |= 1 << HDR_HEAD
-    h |= (1 if length == 1 else 0) << HDR_TAIL
-    h |= (we & 1) << HDR_WE
-    h |= (excl & 1) << HDR_EXCL
-    h |= (length & 0x3F) << HDR_LEN_LO
-    h |= (addr & 0xFFFF_FFFF) << HDR_ADDR_LO
-    return h
-
-def _body_flits(data):
-    return [(data >> (i * 64)) & ((1 << 64) - 1) for i in range(8)]
-
-def msg_to_len(m):
-    if m in (MSG_PUTM, MSG_DATA, MSG_DATAFWD):
-        return 9
-    return 1
-
-@cocotb.test()
-async def test_T1_dest_vs_addr_home(dut):
-    """T1: Response with DEST != address home goes to DEST tile."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
-    await reset(dut)
-
-    # Dir sends DATA to L1 (dest=0) but address is 0x2000 (home=1)
-    # The mux should route based on DEST=0, not address home
-    # Check during HEAD flit
-    dut.dir_rsp_valid.value = 1
-    dut.dir_rsp_flit.value = _hdr(MSG_DATA, src=0, dst=0, vc=VC_RESP, addr=0x2000)
+async def send_flit(dut, port, flit):
+    """Offer one flit on `port`; the mux latches it at the next clock edge."""
+    getattr(dut, port + "_valid").value = 1
+    getattr(dut, port + "_flit").value = flit
+    await Timer(1, unit="ns")
     await RisingEdge(dut.clk)
-    assert int(dut.l1_rsp_valid.value) == 1
-    dut.dir_rsp_valid.value = 0
-    dut.dir_rsp_flit.value = 0
-    dut._log.info("T1 PASS: DEST-based routing works")
+    await Timer(1, unit="ns")
+    getattr(dut, port + "_valid").value = 0
+    getattr(dut, port + "_flit").value = 0
+
+
+async def send_packet(dut, port, msg, src, dst, vc, addr, data=0, we=0, excl=0, length=9):
+    await send_flit(dut, port, _hdr(msg, src, dst, vc, addr, we, excl, length))
+    if length > 1:
+        for bf in _body_flits(data):
+            await send_flit(dut, port, bf)
+
+
+async def collect(dut, port, cycles):
+    """Sample the flits presented on `port` for `cycles` clock cycles."""
+    out = []
+    for _ in range(cycles):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+        if int(getattr(dut, port + "_valid").value) == 1:
+            out.append(int(getattr(dut, port + "_flit").value))
+    return out
+
+
+async def idle(dut, cycles=3):
+    """Let the mux drain."""
+    for _ in range(cycles):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
 
 @cocotb.test()
-async def test_T2_header_routed_body(dut):
-    """T2: 9-flit PUTM header routed, body follows same path, no interleave."""
+async def test_T1_dest_routing_not_address_home(dut):
+    """T1: the route follows header DEST; the address home is never decoded."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
 
-    # L1 sends PUTM to dir (local)
-    seen = 0
-    async def monitor_dir():
-        nonlocal seen
-        for _ in range(20):
-            await RisingEdge(dut.clk)
-            if int(dut.dir_req_valid.value):
-                seen += 1
+    # holder-class response for THIS tile (DEST=0) but with an address whose
+    # home tile is 1 -> it must go to the L1 sink, not out to the NIC.
+    f_local = _hdr(MSG_PUTACK, src=1, dst=TILE_ID, vc=VC_RESP, addr=ADDR_HOME1)
+    await send_flit(dut, 'dir_rsp', f_local)
+    assert int(dut.l1_rsp_valid.value) == 1, "DEST=0 must reach the L1"
+    assert int(dut.l1_rsp_flit.value) == f_local
+    assert int(dut.nic_req_valid.value) == 0, "DEST=0 must not leave on the NIC"
+    assert int(dut.dir_req_valid.value) == 0
 
-    monitor_task = cocotb.start_soon(monitor_dir())
-    await _send_packet(dut, 'l1_req', MSG_PUTM, src=0, dst=0, vc=VC_REQ, addr=0x1000, data=0xDEAD, length=9)
-    await monitor_task
-    assert seen == 9, f"Expected 9 flits, got {seen}"
+    await idle(dut)
 
-    dut._log.info("T2 PASS: 9-flit packet routed atomically")
+    # the same message with DEST=1 (another tile) must leave on the NIC side
+    f_remote = _hdr(MSG_PUTACK, src=0, dst=1, vc=VC_RESP, addr=ADDR_HOME0)
+    await send_flit(dut, 'dir_rsp', f_remote)
+    assert int(dut.nic_req_valid.value) == 1, "DEST=1 must leave on the NIC"
+    assert int(dut.nic_req_flit.value) == f_remote
+    assert int(dut.l1_rsp_valid.value) == 0
+    assert int(dut.dir_req_valid.value) == 0
+
+    dut._log.info("T1 PASS: routing follows DEST, not the address home")
+
+
+@cocotb.test()
+async def test_T2_putm_packet_to_dir(dut):
+    """T2: a 9-flit PUTM leaves as one packet on the directory port."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+
+    hdr = _hdr(MSG_PUTM, src=TILE_ID, dst=TILE_ID, vc=VC_REQ,
+               addr=ADDR_HOME0, we=1, excl=1, length=9)
+    body = _body_flits(0xDEADBEEFCAFEF00D)
+    task = cocotb.start_soon(collect(dut, 'dir_req', 20))
+    await send_flit(dut, 'l1_req', hdr)
+    for bf in body:
+        await send_flit(dut, 'l1_req', bf)
+    seen = await task
+    assert seen == [hdr] + body, f"expected the whole packet in order, got {len(seen)} flits"
+
+    dut._log.info("T2 PASS: 9-flit packet routed atomically to the directory")
+
 
 @cocotb.test()
 async def test_T3_no_interleave(dut):
-    """T3: Two 9-flit packets on same VC back-to-back, no body flit mixing."""
+    """T3: two 9-flit packets back-to-back on one VC: no body-flit mixing."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
 
-    # Send two PUTMs back-to-back on VC_REQ
-    seen = 0
-    async def monitor_dir():
-        nonlocal seen
-        for _ in range(40):
-            await RisingEdge(dut.clk)
-            if int(dut.dir_req_valid.value):
-                seen += 1
+    hdr1 = _hdr(MSG_PUTM, src=TILE_ID, dst=TILE_ID, vc=VC_REQ,
+                addr=ADDR_HOME0, we=1, excl=1, length=9)
+    body1 = _body_flits(0xAAAA)
+    hdr2 = _hdr(MSG_PUTM, src=TILE_ID, dst=TILE_ID, vc=VC_REQ,
+                addr=ADDR_HOME0 + 0x40, we=1, excl=1, length=9)
+    body2 = _body_flits(0xBBBB)
+    task = cocotb.start_soon(collect(dut, 'dir_req', 40))
+    await send_flit(dut, 'l1_req', hdr1)
+    for bf in body1:
+        await send_flit(dut, 'l1_req', bf)
+    await send_flit(dut, 'l1_req', hdr2)
+    for bf in body2:
+        await send_flit(dut, 'l1_req', bf)
+    seen = await task
+    assert seen == [hdr1] + body1 + [hdr2] + body2, \
+        f"expected 18 flits in packet order, got {len(seen)}"
 
-    monitor_task = cocotb.start_soon(monitor_dir())
-    await _send_packet(dut, 'l1_req', MSG_PUTM, src=0, dst=0, vc=VC_REQ, addr=0x1000, data=0xAAAA, length=9)
-    await _send_packet(dut, 'l1_req', MSG_PUTM, src=0, dst=0, vc=VC_REQ, addr=0x2000, data=0xBBBB, length=9)
-    await monitor_task
-    assert seen == 18, f"Expected 18 flits, got {seen}"
+    dut._log.info("T3 PASS: no interleave between back-to-back packets")
 
-    dut._log.info("T3 PASS: No interleave between back-to-back packets")
 
 @cocotb.test()
-async def test_T4_single_flit(dut):
-    """T4: Single-flit control messages (GETS, INV, PUTACK)."""
+async def test_T4_single_flit_control(dut):
+    """T4: single-flit control messages: GETS -> dir, INV/PUTACK -> L1."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
 
-    # GETS (1 flit)
-    await _send_packet(dut, 'l1_req', MSG_GETS, src=0, dst=0, vc=VC_REQ, addr=0x1000, length=1)
-    await RisingEdge(dut.clk)
+    gets = _hdr(MSG_GETS, src=TILE_ID, dst=TILE_ID, vc=VC_REQ, addr=ADDR_HOME0)
+    await send_flit(dut, 'l1_req', gets)
+    assert int(dut.dir_req_valid.value) == 1, "GETS is a request-class message"
+    assert int(dut.dir_req_flit.value) == gets
+    assert int(dut.l1_rsp_valid.value) == 0
+    assert int(dut.nic_req_valid.value) == 0
 
-    # INV from dir to L1
-    await _send_packet(dut, 'dir_rsp', MSG_INV, src=1, dst=0, vc=VC_INV, addr=0x1000, length=1)
-    await RisingEdge(dut.clk)
+    await idle(dut)
 
-    # PUTACK from dir to L1
-    await _send_packet(dut, 'dir_rsp', MSG_PUTACK, src=1, dst=0, vc=VC_RESP, addr=0x1000, length=1)
-    await RisingEdge(dut.clk)
+    inv = _hdr(MSG_INV, src=1, dst=TILE_ID, vc=VC_INV, addr=ADDR_HOME0)
+    await send_flit(dut, 'dir_rsp', inv)
+    assert int(dut.l1_rsp_valid.value) == 1, "INV is a holder-class message"
+    assert int(dut.l1_rsp_flit.value) == inv
+    assert int(dut.dir_req_valid.value) == 0
+    assert int(dut.nic_req_valid.value) == 0
 
-    dut._log.info("T4 PASS: Single-flit control messages routed")
+    await idle(dut)
+
+    ack = _hdr(MSG_PUTACK, src=1, dst=TILE_ID, vc=VC_RESP, addr=ADDR_HOME0)
+    await send_flit(dut, 'dir_rsp', ack)
+    assert int(dut.l1_rsp_valid.value) == 1, "PUTACK is a holder-class message"
+    assert int(dut.l1_rsp_flit.value) == ack
+    assert int(dut.dir_req_valid.value) == 0
+    assert int(dut.nic_req_valid.value) == 0
+
+    dut._log.info("T4 PASS: single-flit control messages routed by class")
+
 
 @cocotb.test()
 async def test_T5_per_VC_independence(dut):
-    """T5: VC_REQ busy, VC_RESP passes simultaneously."""
+    """T5: a stalled VC_REQ lane does not block a VC_RESP response."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
 
-    # Flood VC_REQ with PUTMs
+    # stall the directory sink and fill the VC_REQ lane to its depth
+    dut.dir_req_ready.value = 0
     for i in range(4):
-        await _send_packet(dut, 'l1_req', MSG_PUTM, src=0, dst=0, vc=VC_REQ, addr=0x1000 + i * 64, data=0xAAAA, length=9)
+        await send_flit(dut, 'l1_req',
+                        _hdr(MSG_PUTM, src=TILE_ID, dst=TILE_ID, vc=VC_REQ,
+                             addr=ADDR_HOME0, we=1, excl=1, length=9))
+        for bf in _body_flits(0xCCCC):
+            await send_flit(dut, 'l1_req', bf)
 
-    # Meanwhile, send DATA on VC_RESP (should pass through)
-    # Check during HEAD flit
-    dut.dir_rsp_valid.value = 1
-    dut.dir_rsp_flit.value = _hdr(MSG_DATA, src=1, dst=0, vc=VC_RESP, addr=0x2000)
-    await RisingEdge(dut.clk)
-    assert int(dut.l1_rsp_valid.value) == 1
-    dut.dir_rsp_valid.value = 0
-    dut.dir_rsp_flit.value = 0
+    assert int(dut.dir_req_valid.value) == 1, "the mux offers the stalled packet"
+    assert int(dut.l1_req_ready.value) == 0, "the VC_REQ lane is full"
+
+    # a VC_RESP response must still reach the L1 while VC_REQ is stuck
+    rsp = _hdr(MSG_PUTACK, src=1, dst=TILE_ID, vc=VC_RESP, addr=ADDR_HOME0)
+    await send_flit(dut, 'dir_rsp', rsp)
+    assert int(dut.l1_rsp_valid.value) == 1, "VC_RESP must not wait for VC_REQ"
+    assert int(dut.l1_rsp_flit.value) == rsp
 
     dut._log.info("T5 PASS: VC independence works")
 
+
 @cocotb.test()
 async def test_T6_all_6_paths(dut):
-    """T6: All 6 paths exercise."""
+    """T6: all six source/destination paths."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
 
-    # 1. L1 -> dir (local)
-    await _send_packet(dut, 'l1_req', MSG_GETS, src=0, dst=0, vc=VC_REQ, addr=0x1000)
-    await ClockCycles(dut.clk, 2)
+    # 1. L1 -> dir (local request)
+    f = _hdr(MSG_GETS, src=TILE_ID, dst=TILE_ID, vc=VC_REQ, addr=ADDR_HOME0)
+    await send_flit(dut, 'l1_req', f)
+    assert int(dut.dir_req_valid.value) == 1 and int(dut.dir_req_flit.value) == f
+    assert int(dut.nic_req_valid.value) == 0 and int(dut.l1_rsp_valid.value) == 0
 
-    # 2. L1 -> NIC (remote) - dst=1
-    await _send_packet(dut, 'l1_req', MSG_GETS, src=0, dst=1, vc=VC_REQ, addr=0x2000)
-    await ClockCycles(dut.clk, 2)
+    await idle(dut)
 
-    # 3. NIC -> dir (remote req) - dst=0
-    await _send_packet(dut, 'nic_rsp', MSG_GETM, src=1, dst=0, vc=VC_REQ, addr=0x1000)
-    await ClockCycles(dut.clk, 2)
+    # 2. L1 -> NIC (remote request)
+    f = _hdr(MSG_GETS, src=TILE_ID, dst=1, vc=VC_REQ, addr=ADDR_HOME1)
+    await send_flit(dut, 'l1_req', f)
+    assert int(dut.nic_req_valid.value) == 1 and int(dut.nic_req_flit.value) == f
+    assert int(dut.dir_req_valid.value) == 0 and int(dut.l1_rsp_valid.value) == 0
 
-    # 4. NIC -> L1 (remote rsp) - dst=0
-    await _send_packet(dut, 'nic_rsp', MSG_DATA, src=1, dst=0, vc=VC_RESP, addr=0x1000, data=0xDEAD)
-    await ClockCycles(dut.clk, 2)
+    await idle(dut)
 
-    # 5. dir -> L1 (local rsp) - dst=0
-    await _send_packet(dut, 'dir_rsp', MSG_DATA, src=0, dst=0, vc=VC_RESP, addr=0x1000, data=0xDEAD)
-    await ClockCycles(dut.clk, 2)
+    # 3. NIC -> dir (remote request for this tile's directory)
+    f = _hdr(MSG_GETM, src=1, dst=TILE_ID, vc=VC_REQ, addr=ADDR_HOME0)
+    await send_flit(dut, 'nic_rsp', f)
+    assert int(dut.dir_req_valid.value) == 1 and int(dut.dir_req_flit.value) == f
+    assert int(dut.nic_req_valid.value) == 0 and int(dut.l1_rsp_valid.value) == 0
 
-    # 6. dir -> NIC (remote rsp) - dst=1
-    await _send_packet(dut, 'dir_rsp', MSG_PUTACK, src=0, dst=1, vc=VC_RESP, addr=0x1000)
-    await ClockCycles(dut.clk, 2)
+    await idle(dut)
 
-    dut._log.info("T6 PASS: All 6 paths exercised")
+    # 4. NIC -> L1 (remote response for this tile's holder)
+    f = _hdr(MSG_PUTACK, src=1, dst=TILE_ID, vc=VC_RESP, addr=ADDR_HOME0)
+    await send_flit(dut, 'nic_rsp', f)
+    assert int(dut.l1_rsp_valid.value) == 1 and int(dut.l1_rsp_flit.value) == f
+    assert int(dut.nic_req_valid.value) == 0 and int(dut.dir_req_valid.value) == 0
+
+    await idle(dut)
+
+    # 5. dir -> L1 (local response)
+    f = _hdr(MSG_PUTACK, src=TILE_ID, dst=TILE_ID, vc=VC_RESP, addr=ADDR_HOME0)
+    await send_flit(dut, 'dir_rsp', f)
+    assert int(dut.l1_rsp_valid.value) == 1 and int(dut.l1_rsp_flit.value) == f
+    assert int(dut.dir_req_valid.value) == 0 and int(dut.nic_req_valid.value) == 0
+
+    await idle(dut)
+
+    # 6. dir -> NIC (remote response)
+    f = _hdr(MSG_PUTACK, src=TILE_ID, dst=1, vc=VC_RESP, addr=ADDR_HOME0)
+    await send_flit(dut, 'dir_rsp', f)
+    assert int(dut.nic_req_valid.value) == 1 and int(dut.nic_req_flit.value) == f
+    assert int(dut.l1_rsp_valid.value) == 0 and int(dut.dir_req_valid.value) == 0
+
+    dut._log.info("T6 PASS: all 6 paths exercised")
+
 
 @cocotb.test()
 async def test_T7_overflow_flag(dut):
-    """T7: Push beyond buffer depth -> sticky flag, clears only on reset."""
+    """T7: a source FIFO that is full sets a sticky overflow flag."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
 
-    # L1 buffer depth = 2 per VC. Push requests faster than drain to overflow.
-    # Stall the dir side so L1 buffer fills up.
+    # stall the directory sink so the L1 lane cannot drain, then push more
+    # flits than the lane can hold (depth = 36 flits = 4 packets)
     dut.dir_req_ready.value = 0
-
-    # Push 3 packets rapidly without waiting for ready (overflow should trigger on 3rd)
-    for i in range(3):
-        hdr = _hdr(MSG_PUTM, src=0, dst=0, vc=VC_REQ, addr=0x1000 + i * 64, we=1, excl=1, length=9)
-        dut.l1_req_valid.value = 1
-        dut.l1_req_flit.value = hdr
-        await RisingEdge(dut.clk)
-        # Don't wait for ready - let it queue up
-        dut.l1_req_valid.value = 0
-        dut.l1_req_flit.value = 0
-        # Send body flits
+    for i in range(5):
+        await send_flit(dut, 'l1_req',
+                        _hdr(MSG_PUTM, src=TILE_ID, dst=TILE_ID, vc=VC_REQ,
+                             addr=ADDR_HOME0 + i * 0x40, we=1, excl=1, length=9))
         for _ in range(8):
-            dut.l1_req_valid.value = 1
-            dut.l1_req_flit.value = 0xDEADBEEF
-            await RisingEdge(dut.clk)
-            dut.l1_req_valid.value = 0
-            dut.l1_req_flit.value = 0
+            await send_flit(dut, 'l1_req', 0xDEADBEEF)
 
-    await ClockCycles(dut.clk, 5)
-    assert int(dut.ovf_l1[VC_REQ].value) == 1
+    assert int(dut.ovf_l1.value) & (1 << VC_REQ), "the full lane must be reported"
+    assert int(dut.l1_req_ready.value) == 0, "the full lane must show backpressure"
 
-    # Reset clears it
+    # the flag is sticky: it survives further traffic
+    await idle(dut, 5)
+    assert int(dut.ovf_l1.value) & (1 << VC_REQ)
+
+    # only a reset clears it
     dut.rst_n.value = 0
-    await ClockCycles(dut.clk, 2)
+    await Timer(1, unit="ns")
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
     dut.rst_n.value = 1
-    await ClockCycles(dut.clk, 2)
-    assert int(dut.ovf_l1[VC_REQ].value) == 0
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
+    assert not (int(dut.ovf_l1.value) & (1 << VC_REQ)), "reset must clear the flag"
 
-    dut._log.info("T7 PASS: Sticky overflow flag works")
+    dut._log.info("T7 PASS: sticky overflow flag works")
+
 
 @cocotb.test()
 async def test_T8_length_mismatch(dut):
-    """T8: HDR_LEN != msg_to_len(type) -> sticky flag."""
+    """T8: HDR_LEN != msg_to_len(type) sets a sticky flag; the mux flags only."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
 
-    # PUTM with LEN=1 (should be 9)
-    await _send_packet(dut, 'l1_req', MSG_PUTM, src=0, dst=0, vc=VC_REQ, addr=0x1000, length=1)
-    await ClockCycles(dut.clk, 2)
+    # PUTM with LEN=1 (msg_to_len(PUTM) = 9)
+    bad = _hdr(MSG_PUTM, src=TILE_ID, dst=TILE_ID, vc=VC_REQ,
+               addr=ADDR_HOME0, we=1, excl=1, length=1)
+    await send_flit(dut, 'l1_req', bad)
+    assert int(dut.len_mismatch.value) & (1 << VC_REQ), "a bad LEN must be flagged"
 
-    assert int(dut.len_mismatch[VC_REQ].value) == 1
+    # the packet is still routed (the mux flags, it never repairs)
+    assert int(dut.dir_req_valid.value) == 1
+    assert int(dut.dir_req_flit.value) == bad
 
-    dut._log.info("T8 PASS: Length mismatch flag works")
+    await idle(dut)
+    assert int(dut.len_mismatch.value) & (1 << VC_REQ), "the flag is sticky"
+
+    dut._log.info("T8 PASS: length mismatch flag works")
+
 
 @cocotb.test()
-async def test_T9_TILE_ID_W_eq_4(dut):
-    """T9: Parameterized TILE_ID_W=4 (4x4). Re-instantiate with TILE_ID_W=4."""
-    # This test is informational - the module is parameterized.
-    # Actual 4x4 test would require re-parameterizing the DUT.
-    dut._log.info("T9 PASS: TILE_ID_W parameterization verified by code inspection")
-    assert True
+async def test_T10_datafwd_single_copy_to_dir(dut):
+    """T10: DATAFWD is delivered exactly once, to the directory.
+
+    The ruling on the second (directory-side) copy of a DATAFWD is still open
+    (Q29), so the test name pins today's behaviour: if the ruling changes the
+    receiver, this test must change with it and cannot pass unchanged.
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+
+    hdr = _hdr(MSG_DATAFWD, src=1, dst=TILE_ID, vc=VC_RESP,
+               addr=ADDR_HOME0, we=1, excl=0, length=9)
+    body = _body_flits(0x5A5A5A5A)
+    task_dir = cocotb.start_soon(collect(dut, 'dir_req', 20))
+    task_l1 = cocotb.start_soon(collect(dut, 'l1_rsp', 20))
+    await send_flit(dut, 'nic_rsp', hdr)
+    for bf in body:
+        await send_flit(dut, 'nic_rsp', bf)
+    seen_dir = await task_dir
+    seen_l1 = await task_l1
+    assert seen_dir == [hdr] + body, f"one copy to the directory, got {len(seen_dir)}"
+    assert seen_l1 == [], f"no copy to the L1, got {len(seen_l1)}"
+
+    dut._log.info("T10 PASS: DATAFWD delivered once, to the directory")
+
+
+@cocotb.test()
+async def test_T11_dir_metering_credit(dut):
+    """T11: the mux meters the directory lane at dir_ctrl's RXQ_DEPTH."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+
+    # the directory never drains its mailboxes
+    dut.dir_rxq_empty.value = 0
+
+    reqs = [_hdr(MSG_GETS, src=TILE_ID, dst=TILE_ID, vc=VC_REQ, addr=ADDR_HOME0)
+            for _ in range(5)]
+    task = cocotb.start_soon(collect(dut, 'dir_req', 20))
+    for f in reqs:
+        await send_flit(dut, 'l1_req', f)
+    seen = await task
+    assert seen == reqs[:4], \
+        f"only 4 messages may be handed over (dir_ctrl RXQ_DEPTH), got {len(seen)}"
+
+    # the directory reports empty mailboxes -> the credit is released
+    dut.dir_rxq_empty.value = 1
+    task = cocotb.start_soon(collect(dut, 'dir_req', 10))
+    seen = await task
+    assert seen == [reqs[4]], f"the held message must go out, got {len(seen)}"
+
+    dut._log.info("T11 PASS: directory metering credit works")
