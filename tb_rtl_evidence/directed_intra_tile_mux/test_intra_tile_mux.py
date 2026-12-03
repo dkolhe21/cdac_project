@@ -12,7 +12,9 @@ T8  sticky length-mismatch flag (HDR_LEN != msg_to_len(type)); the mux flags,
 T9  TILE_ID_W=4 (4x4) build - separate compile, see test_intra_tile_mux_4x4.py
 T10 DATAFWD: exactly one copy, to the directory (ruling still open - see Q29)
 T11 directory metering: the mux stops a VC at dir_ctrl's RXQ_DEPTH and
-    restarts it when the directory reports its mailboxes empty
+    restarts it when the directory reports that VC's mailbox empty
+T12 the credit is released per VC (dir_ctrl.rx_vc_occ_o, R-A): a busy
+    mailbox on another VC must not hold this VC's lane
 
 The mux is buffered: a flit offered on an input port is latched, and the
 matching output shows it one clock edge later. Every assertion below is
@@ -80,7 +82,7 @@ async def reset(dut):
     dut.dir_rsp_valid.value = 0
     dut.dir_rsp_flit.value = 0
     dut.dir_rsp_ready.value = 1
-    dut.dir_rxq_empty.value = 1      # the directory's mailboxes are empty
+    dut.dir_rx_vc_occ.value = 0        # the directory's mailboxes are empty
     dut.dir_rx_oflow.value = 0
     dut.nic_req_ready.value = 1
     dut.nic_rsp_valid.value = 0
@@ -94,6 +96,41 @@ async def reset(dut):
     for _ in range(2):
         await RisingEdge(dut.clk)
     await Timer(1, unit="ns")
+
+
+class DirModel:
+    """Plays dir_ctrl's four per-VC mailboxes for the unit bench.
+
+    The mux meters the directory lane against the occupancy the directory
+    reports (dir_ctrl.rx_vc_occ_o, R-A). Here the test is the directory: it
+    counts the messages the mux hands over and decides when a mailbox drains.
+    """
+
+    def __init__(self, dut):
+        self.dut = dut
+        self.occ = [0, 0, 0, 0]
+
+    def drive(self):
+        val = 0
+        for v in range(4):
+            val |= (self.occ[v] & 0xFF) << (8 * v)
+        self.dut.dir_rx_vc_occ.value = val
+
+    async def watch(self):
+        """Count the messages the mux hands to the directory."""
+        while True:
+            await RisingEdge(self.dut.clk)
+            await Timer(1, unit="ns")
+            if int(self.dut.dir_req_valid.value):
+                f = int(self.dut.dir_req_flit.value)
+                if (f >> HDR_HEAD) & 1:
+                    self.occ[(f >> HDR_VC_LO) & 3] += 1
+                    self.drive()
+
+    def drain(self, vc):
+        """The directory consumed every message of that VC's mailbox."""
+        self.occ[vc] = 0
+        self.drive()
 
 
 async def send_flit(dut, port, flit):
@@ -408,12 +445,47 @@ async def test_T10_datafwd_single_copy_to_dir(dut):
 
 @cocotb.test()
 async def test_T11_dir_metering_credit(dut):
-    """T11: the mux meters the directory lane at dir_ctrl's RXQ_DEPTH."""
+    """T11: the mux meters the directory lane at dir_ctrl's RXQ_DEPTH and
+    restarts it when the directory reports that VC's mailbox empty."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     await reset(dut)
+    model = DirModel(dut)
+    model.drive()
+    cocotb.start_soon(model.watch())
 
-    # the directory never drains its mailboxes
-    dut.dir_rxq_empty.value = 0
+    # the directory holds the messages it received (it does not drain them)
+    reqs = [_hdr(MSG_GETS, src=TILE_ID, dst=TILE_ID, vc=VC_REQ, addr=ADDR_HOME0)
+            for _ in range(5)]
+    task = cocotb.start_soon(collect(dut, 'dir_req', 20))
+    for f in reqs:
+        await send_flit(dut, 'l1_req', f)
+    seen = await task
+    assert seen == reqs[:4], \
+        f"only 4 messages may be handed over (dir_ctrl RXQ_DEPTH), got {len(seen)}"
+
+    # the directory reports its VC_REQ mailbox empty -> the credit is released
+    model.drain(VC_REQ)
+    task = cocotb.start_soon(collect(dut, 'dir_req', 10))
+    seen = await task
+    assert seen == [reqs[4]], f"the held message must go out, got {len(seen)}"
+
+    dut._log.info("T11 PASS: directory metering credit works")
+
+
+@cocotb.test()
+async def test_T12_per_VC_credit_release(dut):
+    """T12: the credit is released per VC (dir_ctrl.rx_vc_occ_o).
+
+    The directory's VC_RESP mailbox still holds a message, so the coarse
+    "all mailboxes empty" credit kept the VC_REQ lane blocked. With the
+    per-VC occupancy the VC_REQ lane restarts as soon as its own mailbox is
+    empty - the head message of that VC has been consumed.
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+    model = DirModel(dut)
+    model.drive()
+    cocotb.start_soon(model.watch())
 
     reqs = [_hdr(MSG_GETS, src=TILE_ID, dst=TILE_ID, vc=VC_REQ, addr=ADDR_HOME0)
             for _ in range(5)]
@@ -424,10 +496,13 @@ async def test_T11_dir_metering_credit(dut):
     assert seen == reqs[:4], \
         f"only 4 messages may be handed over (dir_ctrl RXQ_DEPTH), got {len(seen)}"
 
-    # the directory reports empty mailboxes -> the credit is released
-    dut.dir_rxq_empty.value = 1
+    # VC_REQ drains, VC_RESP stays busy: the VC_REQ credit must come back
+    model.drain(VC_REQ)
+    model.occ[VC_RESP] = 1
+    model.drive()
     task = cocotb.start_soon(collect(dut, 'dir_req', 10))
     seen = await task
-    assert seen == [reqs[4]], f"the held message must go out, got {len(seen)}"
+    assert seen == [reqs[4]], \
+        f"the held VC_REQ message must go out, got {len(seen)}"
 
-    dut._log.info("T11 PASS: directory metering credit works")
+    dut._log.info("T12 PASS: the credit is released per VC")

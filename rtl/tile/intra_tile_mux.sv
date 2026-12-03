@@ -27,11 +27,14 @@
 // len_mismatch (HDR_LEN != msg_to_len(type)). The mux flags, it never
 // repairs.
 //
-// Directory metering: dir_ctrl has no ready and does not export its per-VC
-// RX occupancy, so the mux counts the messages it has handed over and stops a
-// lane at dir_ctrl's RXQ_DEPTH (4, rtl/directory/dir_ctrl.sv:103) until
-// dir_ctrl's rxq_empty_o says the mailboxes drained. The residual gap is
-// recorded as Q28.
+// Directory metering: dir_ctrl has no ready and does not export a per-VC
+// ready, so the mux counts the messages it has handed over and stops a lane
+// at dir_ctrl's RXQ_DEPTH (4, rtl/directory/dir_ctrl.sv:103). Step 3.1.2
+// wires dir_ctrl's per-VC mailbox occupancy (rx_vc_occ_o, R-A): a lane's
+// credit is released as soon as that VC's mailbox is empty, i.e. the
+// directory has consumed the head message of that VC. The credit is per VC,
+// not global (Q28's residual gap: the old global-empty bit held a lane whose
+// own mailbox was already empty).
 `ifndef INTRA_TILE_MUX_SV
 `define INTRA_TILE_MUX_SV
 
@@ -54,7 +57,7 @@ module intra_tile_mux import tile_pkg::*; #(
     input  logic                  dir_rsp_valid,
     input  logic [FLIT_W-1:0]     dir_rsp_flit,
     output logic                  dir_rsp_ready,
-    input  logic                  dir_rxq_empty,   // dir_ctrl.rxq_empty_o
+    input  logic [NUM_VCS-1:0][7:0] dir_rx_vc_occ,   // dir_ctrl.rx_vc_occ_o (R-A)
     input  logic                  dir_rx_oflow,    // dir_ctrl.rx_oflow_o
     // NIC side (remote)
     output logic                  nic_req_valid,
@@ -400,10 +403,11 @@ module intra_tile_mux import tile_pkg::*; #(
             if (pop_nic && sel_nic_src == MSRC_NIC) q_rd[MSRC_NIC][sel_nic_vc] <= inc_ptr(q_rd[MSRC_NIC][sel_nic_vc]);
             if (pop_l1  && sel_l1_src  == MSRC_NIC) q_rd[MSRC_NIC][sel_l1_vc]  <= inc_ptr(q_rd[MSRC_NIC][sel_l1_vc]);
 
-            // ---- the directory reports empty mailboxes: release the credit --
-            if (dir_rxq_empty) begin
-                for (int v = 0; v < NUM_VCS; v++) dir_msg_out[v] <= '0;
-            end
+            // ---- the directory's per-VC mailbox is empty: release the credit --
+            // The head message of that VC has been consumed by the directory
+            // (its mailbox holds nothing), so that lane may hand over again.
+            for (int v = 0; v < NUM_VCS; v++)
+                if (dir_rx_vc_occ[v] == 8'd0) dir_msg_out[v] <= '0;
 
             // ---- output locks, round-robin and the directory credit --------
             // A packet ends when its flit count reaches the length latched from

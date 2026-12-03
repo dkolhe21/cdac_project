@@ -14,7 +14,15 @@ module tb_l1_tile_mux import tile_pkg::*; (
     output logic                  dir_valid_o,
     output logic                  dir_noc_req_valid,
     output logic                  nic_req_valid,
-    output logic [FLIT_W-1:0]     nic_req_flit
+    output logic [FLIT_W-1:0]     nic_req_flit,
+    // the directory's per-VC mailbox occupancy (dir_ctrl.rx_vc_occ_o)
+    output logic [3:0][7:0]       dir_rx_vc_occ,
+    // white-box probe: the mux's VC_REQ credit counter (the messages it has
+    // handed to the directory and not yet seen consumed)
+    output logic [2:0]            mux_dir_credit_req,
+    // NIC injection (a remote tile's traffic into the tile)
+    input  logic                  nic_rsp_valid,
+    input  logic [FLIT_W-1:0]     nic_rsp_flit
 );
     logic [FLIT_W-1:0] l1_req_flit, dir_req_flit, dir_rsp_flit, l1_rsp_flit;
     logic l1_req_valid, dir_req_valid, dir_rsp_valid, l1_rsp_valid;
@@ -62,10 +70,10 @@ module tb_l1_tile_mux import tile_pkg::*; (
         .dir_req_ready(dir_req_ready),
         .dir_rsp_valid(dir_rsp_valid), .dir_rsp_flit(dir_rsp_flit),
         .dir_rsp_ready(dir_rsp_ready),
-        .dir_rxq_empty(dir_rxq_empty), .dir_rx_oflow(dir_rx_oflow),
+        .dir_rx_vc_occ(dir_rx_vc_occ), .dir_rx_oflow(dir_rx_oflow),
         .nic_req_valid(nic_req_valid), .nic_req_flit(nic_req_flit),
-        .nic_req_ready(1'b1), .nic_rsp_valid(1'b0), .nic_rsp_flit('0),
-        .nic_rsp_ready(),
+        .nic_req_ready(1'b1), .nic_rsp_valid(nic_rsp_valid),
+        .nic_rsp_flit(nic_rsp_flit), .nic_rsp_ready(),
         .ovf_l1(ovf_l1), .ovf_dir(ovf_dir), .ovf_nic(ovf_nic),
         .len_mismatch(len_mismatch), .rx_oflow(rx_oflow)
     );
@@ -83,10 +91,13 @@ module tb_l1_tile_mux import tile_pkg::*; (
         .dir_state_o(dir_state_o), .owner_o(), .sharers_o(), .dline_o(),
         .pending_op_o(), .req_tile_o(), .rxq_empty_o(dir_rxq_empty),
         .rx_msg_o(), .rx_src_o(),
+        .rx_vc_occ_o(dir_rx_vc_occ),
         .rx_oflow_o(dir_rx_oflow), .tx_oflow_o(), .dtr_busy(), .valid_o(dir_valid_o)
     );
 
     assign dir_noc_req_valid = dir_req_valid;
+
+    assign mux_dir_credit_req = u_mux.dir_msg_out[0];
 
     // One-cycle bank response: a cold read returns a non-zero pattern. The
     // pattern matters: the DATA body flits carry raw line data, so their
@@ -105,5 +116,5 @@ module tb_l1_tile_mux import tile_pkg::*; (
     wire _unused = &{1'b0, ovf_l1, ovf_dir, ovf_nic, len_mismatch,
                      bank_req_is_write, bank_req_dirty, bank_req_addr,
                      bank_req_wdata, bank_req_wstrb, bank_req_source,
-                     core_req_wdata, dir_rsp_ready, 1'b0};
+                     core_req_wdata, dir_rsp_ready, dir_rxq_empty, 1'b0};
 endmodule

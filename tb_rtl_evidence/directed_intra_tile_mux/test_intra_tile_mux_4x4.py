@@ -43,7 +43,7 @@ async def reset(dut):
     dut.dir_rsp_valid.value = 0
     dut.dir_rsp_flit.value = 0
     dut.dir_rsp_ready.value = 1
-    dut.dir_rxq_empty.value = 1
+    dut.dir_rx_vc_occ.value = 0
     dut.dir_rx_oflow.value = 0
     dut.nic_req_ready.value = 1
     dut.nic_rsp_valid.value = 0

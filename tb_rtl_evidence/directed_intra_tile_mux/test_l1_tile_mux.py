@@ -1,4 +1,10 @@
-"""Real L1 + intra_tile_mux + dir_ctrl integration tests (step 2.3 F3)."""
+"""Real L1 + intra_tile_mux + dir_ctrl integration tests (step 2.3 F3).
+
+Step 3.1.2 adds the two occupancy tests: the directory's per-VC mailbox
+occupancy (dir_ctrl.rx_vc_occ_o, R-A) is what the mux meters, so the tests
+watch it rise to 1 when a message lands in the mailbox and fall back to 0
+when the directory consumes it.
+"""
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, ClockCycles
@@ -7,10 +13,34 @@ L1_S = 1
 L1_E = 2
 MSG_GETS = 0
 HDR_DEST_LO = 56
+HDR_SRC_LO = 48
 HDR_MSG_LO = 44
+HDR_VC_LO = 42
+HDR_HEAD = 41
+HDR_TAIL = 40
 ADDR_LOCAL = 0x0040       # home tile 0
 ADDR_REMOTE = 0x0800      # home tile 1 (bits 12:11 = 1)
 DIR_E = 2
+VC_REQ, VC_FWD, VC_RESP, VC_INV = 0, 1, 2, 3
+TILE_ID = 0
+REMOTE_TILE = 1
+
+
+def _hdr(msg, src, dst, vc, addr, length=1):
+    h = 0
+    h |= (dst & 0x3) << HDR_DEST_LO
+    h |= (src & 0x3) << HDR_SRC_LO
+    h |= (msg & 0xF) << HDR_MSG_LO
+    h |= (vc & 0x3) << HDR_VC_LO
+    h |= 1 << HDR_HEAD
+    h |= (1 if length == 1 else 0) << HDR_TAIL
+    h |= (length & 0x3F) << 32
+    h |= (addr & 0xFFFF_FFFF)
+    return h
+
+
+def _occ(dut, vc):
+    return (int(dut.dir_rx_vc_occ.value) >> (8 * vc)) & 0xFF
 
 
 async def reset(dut):
@@ -19,6 +49,8 @@ async def reset(dut):
     dut.core_req_is_write.value = 0
     dut.core_req_addr.value = 0
     dut.core_req_wdata.value = 0
+    dut.nic_rsp_valid.value = 0
+    dut.nic_rsp_flit.value = 0
     await ClockCycles(dut.clk, 4)
     dut.rst_n.value = 1
     await ClockCycles(dut.clk, 2)
@@ -89,3 +121,104 @@ async def test_L1_remote_gets_leaves_on_NIC(dut):
             assert ((int(dut.nic_req_flit.value) >> HDR_MSG_LO) & 0xF) == MSG_GETS
             break
     assert seen_nic, "remote GETS did not leave on NIC"
+
+
+async def _local_read(dut):
+    """A local read: the L1 misses, the directory fills, the L1 ends up E."""
+    dut.core_req_valid.value = 1
+    dut.core_req_is_write.value = 0
+    dut.core_req_addr.value = ADDR_LOCAL
+    await RisingEdge(dut.clk)
+    dut.core_req_valid.value = 0
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        if int(dut.core_rsp_valid.value):
+            break
+    else:
+        raise AssertionError("no DATA response reached the L1")
+    for _ in range(120):
+        await RisingEdge(dut.clk)
+        if int(dut.l1_state.value) == L1_E and int(dut.dir_state_o.value) == DIR_E:
+            break
+    else:
+        raise AssertionError(
+            f"L1/dir did not reach E (l1={int(dut.l1_state.value)}, "
+            f"dir={int(dut.dir_state_o.value)})")
+
+
+@cocotb.test()
+async def test_L1_gets_occupies_dir_req_vc(dut):
+    """A GETS from tile 0 occupies the directory's VC_REQ mailbox; after the
+    DATA response the mailbox is empty again and the lane's credit is back."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+
+    dut.core_req_valid.value = 1
+    dut.core_req_is_write.value = 0
+    dut.core_req_addr.value = ADDR_LOCAL
+    await RisingEdge(dut.clk)
+    dut.core_req_valid.value = 0
+
+    saw_one = False
+    got_rsp = False
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        if _occ(dut, VC_REQ) == 1:
+            saw_one = True
+        if int(dut.core_rsp_valid.value):
+            got_rsp = True
+            break
+    assert saw_one, "the GETS never occupied the directory's VC_REQ mailbox"
+    assert got_rsp, "no DATA response reached the L1"
+
+    # the directory consumed the GETS: the mailbox is empty again, so the
+    # VC_REQ lane's credit is released
+    for _ in range(120):
+        await RisingEdge(dut.clk)
+        if _occ(dut, VC_REQ) == 0:
+            break
+    else:
+        raise AssertionError("the VC_REQ mailbox never drained")
+    assert int(dut.mux_dir_credit_req.value) == 0, \
+        f"the VC_REQ credit was not released: {int(dut.mux_dir_credit_req.value)}"
+
+
+@cocotb.test()
+async def test_L1_datafwd_occupies_dir_resp_vc(dut):
+    """A forward: the owner's DATAFWD occupies the directory's VC_RESP
+    mailbox; after the DATA the mailbox is empty again."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+    await _local_read(dut)          # the L1 owns the line (DIR_E)
+
+    # a remote tile asks for the line: the directory forwards to the owner,
+    # the owner answers with a DATAFWD (VC_RESP) and the directory sends the
+    # DATA to the requester
+    f = _hdr(MSG_GETS, src=REMOTE_TILE, dst=TILE_ID, vc=VC_REQ, addr=ADDR_LOCAL)
+    dut.nic_rsp_flit.value = f
+    dut.nic_rsp_valid.value = 1
+    await RisingEdge(dut.clk)
+    dut.nic_rsp_valid.value = 0
+    dut.nic_rsp_flit.value = 0
+
+    saw_one = False
+    saw_data = False
+    for _ in range(400):
+        await RisingEdge(dut.clk)
+        if _occ(dut, VC_RESP) == 1:
+            saw_one = True
+        if int(dut.nic_req_valid.value) and \
+                ((int(dut.nic_req_flit.value) >> HDR_MSG_LO) & 0xF) == 0x7:
+            saw_data = True
+        if saw_one and saw_data:
+            break
+    assert saw_one, "the DATAFWD never occupied the directory's VC_RESP mailbox"
+    assert saw_data, "the directory never sent the DATA to the requester"
+
+    # the DATAFWD was consumed: the VC_RESP mailbox is empty again
+    for _ in range(120):
+        await RisingEdge(dut.clk)
+        if _occ(dut, VC_RESP) == 0:
+            break
+    else:
+        raise AssertionError("the VC_RESP mailbox never drained")

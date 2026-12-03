@@ -22,7 +22,7 @@ module tb_intra_tile_mux import tile_pkg::*; #(
     input  logic                  dir_rsp_valid,
     input  logic [FLIT_W-1:0]     dir_rsp_flit,
     output logic                  dir_rsp_ready,
-    input  logic                  dir_rxq_empty,   // dir_ctrl.rxq_empty_o
+    input  logic [3:0][7:0]        dir_rx_vc_occ,   // dir_ctrl.rx_vc_occ_o
     input  logic                  dir_rx_oflow,    // dir_ctrl.rx_oflow_o
     // NIC side
     output logic                  nic_req_valid,
@@ -56,7 +56,7 @@ module tb_intra_tile_mux import tile_pkg::*; #(
         .dir_rsp_valid (dir_rsp_valid),
         .dir_rsp_flit  (dir_rsp_flit),
         .dir_rsp_ready (dir_rsp_ready),
-        .dir_rxq_empty (dir_rxq_empty),
+        .dir_rx_vc_occ (dir_rx_vc_occ),
         .dir_rx_oflow  (dir_rx_oflow),
         .nic_req_valid (nic_req_valid),
         .nic_req_flit  (nic_req_flit),
