@@ -1078,3 +1078,42 @@ Decision agent: ______________________   date: ____________
 
 **Status:** INTERIM — the ruling is applied and verified in simulation; it stays interim until
 the formal assume lands on the college machine and the decision agent signs the block above.
+
+## Q30 | step 2.3 worker | F8 #10 — the mux may drop an input flit when a source FIFO is full: when is that allowed?
+
+**Question.** `intra_tile_mux` drops an input flit when the source FIFO for that lane is full
+and raises the sticky flag `ovf_l1` / `ovf_dir` / `ovf_nic` (F8 weakness #10). The flag is the
+only indication of the loss — from the protocol's point of view the drop is silent. Under
+what condition is a drop acceptable?
+
+**Ruling (F5, supervisor):**
+
+> F8 #10 ruling: the mux may drop an input flit when a source FIFO is full only if every
+> regression test asserts ovf_* == 0 at end-of-test. Step 3.1 entry criteria: all test files
+> must end with an ovf_* == 0 check.
+
+**What the ruling means.**
+- The drop-and-flag behaviour **stays** (no RTL change in this round): the mux flags, it does
+  not repair.
+- The condition on the drop is a **test** condition, not a protocol change: a regression test
+  that exercises the mux must end with `ovf_l1 == 0 && ovf_dir == 0 && ovf_nic == 0` (and
+  `len_mismatch == 0` where the signal is visible), so a silent drop fails the suite.
+- **Step 3.1 entry criteria: all test files must end with an ovf_* == 0 check.**
+- The one deliberate exception is the test that *proves* the overflow flag fires (the
+  full-lane test in `tb_rtl_evidence/directed_intra_tile_mux/test_intra_tile_mux.py`): it
+  asserts the flag is SET and that reset clears it, so it must not assert `== 0`. It is the
+  negative control for the flag.
+
+**Measured state at step 2.3 (this round).**
+- The flags exist and are sticky per lane: `rtl/tile/intra_tile_mux.sv:67-69` (ports),
+  `:317-319` (set), `:284-286` (exported), `:290` (folded into the mux's `rx_oflow`).
+- The only `ovf` assertions that exist today are the negative control above
+  (`test_intra_tile_mux.py:340,345,355`). **No mux test ends with an `ovf_* == 0` check**:
+  the 4x4 test does not look at the flags and the joint bench (`tb_l1_tile_mux.sv:105`)
+  discards them into `_unused`. That is the gap the step-3.1 entry criterion closes.
+- Step 3.1 also has to wire R-A's `rx_vc_occ_o` into the mux; the two go together — the
+  occupancy port is what makes a "no drop" condition achievable rather than merely asserted.
+
+**Status:** APPLIED (ruling recorded; no RTL change) — the `ovf_* == 0` end-of-test check is
+a **step 3.1 entry criterion**, not a step-2.3 change.
+

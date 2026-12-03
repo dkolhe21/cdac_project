@@ -28,6 +28,11 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 19 | R-A: Q28 ruling applied - dir_ctrl gained `rx_vc_occ_o` (per-VC RX occupancy, 8 bits/VC) for the FIFO backpressure anchor; `rtl/FROZEN.md5` rebuilt in the same commit; the occupancy verification routed to step 3.1 (the mux is not touched) | Done | `md5sum -c rtl/FROZEN.md5` ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; the full regression ; the ad-hoc occupancy bench (`/tmp/opencode/tb_dfw_dup.sv`) | see the R-A section below (raw output verbatim) |
 | 20 | R-B: Q29 ruling applied - DATAFWD second-copy policy = reject with error: the directory drops a duplicate DATAFWD for the same line + requester and reports it (`A_DATAFWD_SINGLE` $error); the SVA `A_DATAFWD_SINGLE` added; the Q29 confirmation filed for the decision agent; the formal assume deferred to the college machine | Done (interim) | the ad-hoc duplicate-DATAFWD bench (`/tmp/opencode/tb_dfw_dup.sv`) ; `verilator --lint-only ... sva_l1_dir.sv` ; `python3 lint/check_rules.py --verilator` ; the full regression | see the R-B section below (raw output verbatim) |
 | 21 | R-C: `ram.log` (gitignored) renamed to the tracked, append-only `ram_history.md`, one line per hour; `.gitignore` NOT touched | Done | `git add ram_history.md` ; `git commit` (R-C commit) | see the R-C section below |
+| 22 | F1 (blocking): the A_DATAFWD_SINGLE `$error` at `rtl/directory/dir_ctrl.sv:861` IS inside an `ifndef SYNTHESIS` guard (851-863); the `-DSYNTHESIS` build of `dir_ctrl` is clean (exit 0, no "not synthesizable" warning) | Done | `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/dir_syn.vvp rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv` ; `iverilog -g2012 -DSYNTHESIS -E ...` + `grep -n A_DATAFWD_SINGLE` | see the F1-F5 section below (raw output verbatim) |
+| 23 | F2 (blocking for 3.1): the duplicate-DATAFWD regression is committed as `tb_rtl_evidence/directed_dfw_dup/` (Makefile + `tb_dfw_dup.sv` + `test_dfw_dup.py`); green 1/1, and red-first against the pre-R-B RTL | Done | `cd tb_rtl_evidence/directed_dfw_dup && make SIM=icarus` ; the red-first run against `74c8c7a^:rtl/directory/dir_ctrl.sv` | see the F1-F5 section below (raw output verbatim) |
+| 24 | F3 (confirmation): attribution of the dirty white-paper files - none of it is from step 2.3 / R-A / R-B | Done | `git diff -- white_papers/final/FINAL_whitepaper_v3.0.md \| head -40` ; `git diff -- white_papers/final/SLICE_16_1.md \| head -20` ; `git log --oneline -2 -- white_papers/final/FINAL_whitepaper_v3.0.md` | see the F1-F5 section below (raw output verbatim) |
+| 25 | F4 (confirmation): the worktree `sva_l1_dir.sv` still contains A_DATAFWD_SINGLE (committed in `74c8c7a`); the concurrent B5 diff does not touch that block, so the B5 work needs no rebase | Done | `git diff -- tb_rtl_evidence/sby_k64/sva_l1_dir.sv \| head -40` ; `grep -n A_DATAFWD_SINGLE tb_rtl_evidence/sby_k64/sva_l1_dir.sv` | see the F1-F5 section below (raw output verbatim) |
+| 26 | F5 (ruling): F8 #10 - the mux may drop an input flit when a source FIFO is full only if every regression test asserts `ovf_* == 0` at end-of-test; **step 3.1 entry criteria: all test files must end with an `ovf_* == 0` check**. No RTL change | Done | `grep -n ovf_ rtl/tile/intra_tile_mux.sv` ; `grep -rn ovf tb_rtl_evidence/directed_intra_tile_mux/` | see the F5 section below and Q30 in `QUESTIONS.md` |
 
 
 ## G1-explorer block (verbatim)
@@ -5995,7 +6000,24 @@ are unchanged.
 | 7 | no formal runs | **Open** - deferred to the college machine, as agreed. |
 | 8 | joint bench uses a bank stub | **Open** - the real bank path is covered by the 1.4 / 2.2b suites. |
 | 9 | 4x4 build is simulation-only | **Open** - the canonical `tile_pkg.sv` stays untouched. |
-| 10 | mux drops a flit when a FIFO is full | **Open by ruling** - flag, do not repair. |
+| 10 | mux drops a flit when a FIFO is full | **Ruled (F5)** - flag, do not repair; the drop is acceptable only if every regression test asserts `ovf_* == 0` at end-of-test. **Step 3.1 entry criteria: all test files must end with an `ovf_* == 0` check.** |
+
+**F5 ruling on weakness #10 (drop-and-flag).** The mux may drop an input flit when a source
+FIFO is full only if every regression test asserts `ovf_* == 0` at end-of-test. **Step 3.1
+entry criteria: all test files must end with an `ovf_* == 0` check.**
+
+- The flags are `ovf_l1` / `ovf_dir` / `ovf_nic`, one sticky bit per lane
+  (`rtl/tile/intra_tile_mux.sv:67-69`, set at `:317-319`); they are also folded into the
+  mux's `rx_oflow` output.
+- The one deliberate exception is the test that *proves* the flag fires (the full-lane test
+  in `tb_rtl_evidence/directed_intra_tile_mux/test_intra_tile_mux.py`, which asserts the
+  flag is SET and that reset clears it). It is the negative control for the flag, so it must
+  not assert `== 0`; every other mux test must.
+- **Measured state at step 2.3:** no mux test ends with an `ovf_* == 0` check today - the
+  4x4 test does not look at the flags and the joint bench (`tb_l1_tile_mux.sv`) discards them
+  (`_unused`). That is exactly what step 3.1 must add, on top of wiring `rx_vc_occ_o`
+  (R-A) into the mux.
+- No RTL change in this round: the ruling constrains the *tests*, not the mux.
 
 #### V4 - the protocol-family scrub, raw
 
@@ -6354,5 +6376,269 @@ of this round: every commit used an explicit per-path `git add`. The only file t
 as modified among the ones this round touched is `tb_rtl_evidence/sby_k64/sva_l1_dir.sv`,
 and that remaining diff is the **other** B5 work - the `A_DATAFWD_SINGLE` block is already
 committed.
+
+### F1-F5 acceptance round (F1, F2 blockers; F3, F4 confirmations; F5 ruling)
+
+| Item | Done / Partial / Blocked | command + raw output |
+|---|---|---|
+| F1 | Done | `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/dir_syn.vvp rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv` -> **exit 0**, no "not synthesizable" warning, no `$error` about A_DATAFWD_SINGLE ; the guard is `rtl/directory/dir_ctrl.sv:851-863` and the `$error` at `:861` is inside it ; the preprocessed `-DSYNTHESIS` source no longer contains the `$error` |
+| F2 | Done | `cd tb_rtl_evidence/directed_dfw_dup && make SIM=icarus` -> `TESTS=1 PASS=1 FAIL=0` + the `A_DATAFWD_SINGLE` `$error` line ; red-first against the pre-R-B RTL (`74c8c7a^`) -> `TESTS=1 PASS=0 FAIL=1` |
+| F3 | Done | `git diff -- white_papers/final/FINAL_whitepaper_v3.0.md \| head -40` ; `git diff -- white_papers/final/SLICE_16_1.md \| head -20` ; `git log --oneline -2 -- white_papers/final/FINAL_whitepaper_v3.0.md` -> **none of it is from step 2.3 / R-A / R-B** |
+| F4 | Done | `git diff -- tb_rtl_evidence/sby_k64/sva_l1_dir.sv \| head -40` ; `grep -n A_DATAFWD_SINGLE tb_rtl_evidence/sby_k64/sva_l1_dir.sv` -> the worktree version **still contains** A_DATAFWD_SINGLE ; the concurrent B5 diff does not touch that block, so **the B5 work needs no rebase on `74c8c7a`** |
+| F5 | Done | `grep -n ovf_ rtl/tile/intra_tile_mux.sv` ; `grep -rn ovf tb_rtl_evidence/directed_intra_tile_mux/` -> the ruling text is in the F8 section above and in `QUESTIONS.md` Q30 ; no RTL change |
+
+#### F1 - the A_DATAFWD_SINGLE `$error` is synthesis-guarded
+
+The assertion **is** guarded - no edit was needed. The guard is:
+
+```
+rtl/directory/dir_ctrl.sv:851: `ifndef SYNTHESIS
+rtl/directory/dir_ctrl.sv:852:       // ── Assertion A_DATAFWD_SINGLE ────────────────────────────────────────
+...
+rtl/directory/dir_ctrl.sv:859:       // Assertion ID: A_DATAFWD_SINGLE
+rtl/directory/dir_ctrl.sv:860:       if (dfw_dup)
+rtl/directory/dir_ctrl.sv:861:         $error("[A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x%0h from tile %0d — dropped (Q29 reject-with-error)",
+rtl/directory/dir_ctrl.sv:862:                h_addr, h_src);
+rtl/directory/dir_ctrl.sv:863: `endif
+```
+
+So the guard range is **`rtl/directory/dir_ctrl.sv:851-863`** (`ifndef SYNTHESIS` at 851,
+`endif` at 863) and the assertion body (852-862, the `$error` at 861) is entirely inside it.
+(The same file has a second `ifndef SYNTHESIS` block at 946-985 for the pre-existing B10 / B4
+checks, `$error` at 961 and 980.)
+
+```
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/dir_syn.vvp rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv
+rtl/directory/dir_ctrl.sv:873: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'noc_req_flit[63:0]').
+rtl/directory/dir_ctrl.sv:874: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'noc_req_flit[63:0]').
+rtl/directory/dir_ctrl.sv:875: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'noc_req_flit[63:0]').
+rtl/directory/dir_ctrl.sv:893: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+rtl/directory/dir_ctrl.sv:894: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+rtl/directory/dir_ctrl.sv:895: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+rtl/directory/dir_ctrl.sv:896: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+rtl/directory/dir_ctrl.sv:897: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+rtl/directory/dir_ctrl.sv:898: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+rtl/directory/dir_ctrl.sv:899: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+rtl/directory/dir_ctrl.sv:900: sorry: constant selects in always_* processes are not fully supported (the process will be sensitive to all bits in 'tx_cur_data[511:0]').
+exit code: 0
+```
+
+The ten `sorry: constant selects` lines are iverilog's notices for the RX / TX combinational
+blocks (pre-existing, unrelated to the assertion). There is **no** "not synthesizable"
+warning and **no** `$error` about A_DATAFWD_SINGLE:
+
+```
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/dir_syn.vvp rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv 2>&1 \
+    | grep -iE "not synthesizable|A_DATAFWD_SINGLE|\$error"
+grep exit: 1 (1 = nothing matched = good)
+```
+
+Preprocessor proof - with `-DSYNTHESIS` the `$error` is gone, without it the assertion is
+there:
+
+```
+$ iverilog -g2012 -DSYNTHESIS -E -Irtl/pkg -o /tmp/dir_syn_pre.v rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv
+$ grep -n "A_DATAFWD_SINGLE" /tmp/dir_syn_pre.v
+346:  // applied) and reported with $error (A_DATAFWD_SINGLE).
+$ grep -n "A_DATAFWD_SINGLE" /tmp/dir_sim_pre.v          # the same file WITHOUT -DSYNTHESIS
+346:  // applied) and reported with $error (A_DATAFWD_SINGLE).
+1061:      // ── Assertion A_DATAFWD_SINGLE ────────────────────────────────────────
+1068:      // Assertion ID: A_DATAFWD_SINGLE
+1070:        $error("[A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x%0h from tile %0d — dropped (Q29 reject-with-error)",
+$ grep -n '\$error' /tmp/dir_syn_pre.v | head
+346:  // applied) and reported with $error (A_DATAFWD_SINGLE).
+532:          // reported with $error.
+```
+
+In the synthesis build the only two remaining `$error` occurrences are inside comments.
+
+#### F2 - the committed duplicate-DATAFWD regression
+
+New directory `tb_rtl_evidence/directed_dfw_dup/` (Makefile + `tb_dfw_dup.sv` +
+`test_dfw_dup.py`), committed as `6e146eb` with the message
+*"test: committed regression for duplicate DATAFWD (Q29)"*. The TB drives the real
+`dir_ctrl` through the NoC flit port, models the bank and exposes `bank_writes_o` plus
+`dup_fired_o` (a sticky flag sampled on the negedge from `u_dir.dfw_dup` - the exact
+condition the `$error` is written on).
+
+```
+$ cd tb_rtl_evidence/directed_dfw_dup && make SIM=icarus
+/usr/bin/iverilog -o sim_build/sim.vvp -s tb_dfw_dup -g2012 -f sim_build/cmds.f  ../../rtl/pkg/tile_pkg.sv ../../rtl/directory/dir_ctrl.sv tb_dfw_dup.sv
+../../rtl/directory/dir_ctrl.sv:980: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:961: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:861: warning: System task ($error) cannot be synthesized in an always_ff process.
+     0.00ns INFO     cocotb.regression                  running test_dfw_dup.test_dfw_dup (1/1)
+                                                            The duplicate DATAFWD is rejected with an error, not applied.
+   310.00ns INFO     cocotb.tb_dfw_dup                  step 3: first DATAFWD accepted (bank_writes=1, A_DATAFWD_SINGLE not fired)
+   410.00ns INFO     cocotb.tb_dfw_dup                  step 4: A_DATAFWD_SINGLE fired for the duplicate DATAFWD
+   510.00ns INFO     cocotb.tb_dfw_dup                  RESULT: PASS - the duplicate DATAFWD was dropped (exactly 1 bank write)
+   510.00ns INFO     cocotb.regression                  test_dfw_dup.test_dfw_dup passed
+                                                        ** test_dfw_dup.test_dfw_dup      PASS         510.00           0.00     131115.41  **
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                510.00           0.00     121213.76  **
+ERROR: ../../rtl/directory/dir_ctrl.sv:861: [A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x40 from tile 0 — dropped (Q29 reject-with-error)
+       Time: 410000  Scope: tb_dfw_dup.u_dir
+```
+
+(The three `System task ($error) cannot be synthesized` warnings are the *simulation* build
+- the same three `$error` calls that F1 shows disappear under `-DSYNTHESIS`.)
+
+**Red-first:** the same test against the pre-R-B `dir_ctrl` (`74c8c7a^`, no guard; a dummy
+`dfw_dup` was added to that scratch copy only so the TB's probe compiles) is RED - the
+duplicate is applied instead of being reported:
+
+```
+$ make -f /tmp/opencode/mk_pre_rb.mk SIM=icarus      # dir_ctrl from 74c8c7a^
+     0.00ns INFO     cocotb.regression                  running test_dfw_dup.test_dfw_dup (1/1)
+   310.00ns INFO     cocotb.tb_dfw_dup                  step 3: first DATAFWD accepted (bank_writes=1, A_DATAFWD_SINGLE not fired)
+   900.00ns WARNING  cocotb.regression                  test_dfw_dup.test_dfw_dup failed
+                                                        Traceback (most recent call last):
+                                                          File ".../tb_rtl_evidence/directed_dfw_dup/test_dfw_dup.py", line 159, in test_dfw_dup
+                                                            assert await _wait_dup(dut, 50), \
+                                                                "A_DATAFWD_SINGLE did not fire for the duplicate DATAFWD"
+                                                        AssertionError: A_DATAFWD_SINGLE did not fire for the duplicate DATAFWD
+                                                        assert False
+   900.00ns INFO     cocotb.regression                  ** test_dfw_dup.test_dfw_dup      FAIL         900.00           0.01     100673.80  **
+                                                        ** TESTS=1 PASS=0 FAIL=1 SKIP=0                900.00           0.01      78982.73  **
+```
+
+#### F3 - attribution of the dirty white-paper files
+
+```
+$ git diff -- white_papers/final/FINAL_whitepaper_v3.0.md | head -40
+diff --git a/white_papers/final/FINAL_whitepaper_v3.0.md b/white_papers/final/FINAL_whitepaper_v3.0.md
+index ecb9866..a8ce0f5 100644
+--- a/white_papers/final/FINAL_whitepaper_v3.0.md
++++ b/white_papers/final/FINAL_whitepaper_v3.0.md
+@@ -1190,6 +1190,10 @@ All six draft white papers (Qwen, Mistral/GLM-5.3, MiniMax, Grok, Gemini, DeepSe
+ | **AJ** | Bounded progress under repeated upgrade-race aborts (ruling B8) | ... |
+ | **AK** | L2 bank arbitration policy (ruling B9) | ... |
+ | **AL** | Valid-bit semantics on bank writes (ruling B10) | ... |
++| **AM** | A2.4 / A2.7 wording (ruling D1) | — | — | — | — | — | — | **A2.4: DIR_I ⟹ sharers = 0; valid = 1 after owner PUTM in DIR_E/M (B10), cleared only on DIR_EVICT. A2.7: Every DIR_*_WAIT entry ⟹ valid = 1 and DTR.pending_op ≠ NONE — no change, already correct.** | Ruling D1: B10 supersedes the old A2.4 wording "DIR_I ⟹ sharers = 0 and valid = 0". Valid stays 1 in DIR_I after an owner PUTM in DIR_E/M because the line remains resident in the bank. Valid is cleared only on DIR_EVICT victim eviction. A2.7 wording was already correct and requires no change. |
++
++| **AN** | Age-escape threshold 5 rounds (ruling D3) | — | — | — | — | — | — | **Age-escape threshold is 5 rounds, confirmed by ruling B1. The LLD's "5 rounds" is confirmed; the corner-tile bound of 11 (5+3+3) is only derivable with a 5-round threshold. The previous working value of 8 rounds is superseded.** | Ruling D3: B1 confirms the age-escape threshold at 5 rounds (not 8). The 8-round working value recorded in §13 H and §13 AB is superseded by this ruling. The bound is now derived from the structure (5+3+5=13 interior, 5+3+3=11 corner) instead of asserted. Retuning at Week 10 re-derives the bound and does not touch the deadlock proof (§12 #8). |
++
+
+$ git diff -- white_papers/final/SLICE_16_1.md | head -20
+diff --git a/white_papers/final/SLICE_16_1.md b/white_papers/final/SLICE_16_1.md
+index 1114e15..d7fc84b 100644
+--- a/white_papers/final/SLICE_16_1.md
++++ b/white_papers/final/SLICE_16_1.md
+@@ -116,7 +116,7 @@ The 42 bound SVA are grouped into eight categories A1–A8. The categories that
+-**Bounded liveness (Premise F):** every transient exits within T; every request receives a response within T; every VC with pending traffic is served within 13 arbitration rounds (8-round age escape + ≤5 rounds of output-port round-robin).
++**Bounded liveness (Premise F):** every transient exits within T; every request receives a response within T; every VC with pending traffic is served within 13 arbitration rounds (5-round age escape (confirmed, ruling B1) + ≤5 rounds of output-port round-robin).
+
+@@ -176,6 +176,6 @@ The slice is green when:
+-4. **Verifier** — `python3 verify_patch_set.py --dir . --build-script build_diagrams_html.py` still reports 135/135 (no spec regression).
++4. **Verifier** — `python3 verify_patch_set.py --dir . --build-script build_diagrams_html.py` still reports 134/134 (no spec regression).
+
+$ git log --oneline -2 -- white_papers/final/FINAL_whitepaper_v3.0.md
+ca52bd3 docs: apply ruling B10 (Valid=1 in DIR_I after PUTM) and B1 (age-escape=5 rounds)
+5fd5e46 v6: B8 landing (gate 134) + all pending work
+```
+
+**Attribution (one line):** none of this is from step 2.3 / R-A / R-B - the two dirty
+white-paper files carry rulings **D1, D3 and B1** (rows AM/AN, the 5-round age escape, the
+134/134 gate quote) that belong to the concurrent docs work, and their last commit is
+`ca52bd3` ("docs: apply ruling B10 ... and B1 ..."), which is also the tip of `origin/main`.
+Step 2.3 / R-A / R-B touched none of them (their commits are `b6b4c6e`, `599a06a`, `74c8c7a`,
+`a221785`, `0c85a0c`, `c05134c`, `6e146eb` - none of those paths appear in the diff).
+**Stop - no action taken on these files.**
+
+#### F4 - the concurrent B5 work in `sva_l1_dir.sv`
+
+```
+$ git diff -- tb_rtl_evidence/sby_k64/sva_l1_dir.sv | head -40
+diff --git a/tb_rtl_evidence/sby_k64/sva_l1_dir.sv b/tb_rtl_evidence/sby_k64/sva_l1_dir.sv
+index 4d13034..1ef1650 100644
+--- a/tb_rtl_evidence/sby_k64/sva_l1_dir.sv
++++ b/tb_rtl_evidence/sby_k64/sva_l1_dir.sv
+@@ -31,7 +31,11 @@ module sva_l1_dir import tile_pkg::*; (
+     input logic                  l1_0_dispatch,
+     input msg_type_t             l1_0_rx_msg,
+     input logic                  l1_1_dispatch,
+-    input msg_type_t             l1_1_rx_msg
++    input msg_type_t             l1_1_rx_msg,
++    input logic                  l1_0_req_valid,
++    input logic [FLIT_W-1:0]     l1_0_req_flit,
++    input logic                  l1_1_req_valid,
++    input logic [FLIT_W-1:0]     l1_1_req_flit
+ );
+@@ -57,6 +61,45 @@ module sva_l1_dir import tile_pkg::*; (
+   assign own1    = (l1_1_state == L1_E) || (l1_1_state == L1_M) ||
+                    (l1_1_state == L1_EI_A) || (l1_1_state == L1_MI_A);
+
++  // ── Ruling B5: track in-flight PUTS/PUTM per tile ─────────────────────────
++  logic [1:0] puts_inflight;
++  logic [6:0] puts_timer [2];
++  always_ff @(posedge clk or negedge rst_n) begin
++    if (!rst_n) begin
++      puts_inflight <= 2'b00;
++      puts_timer[0] <= 7'd0;
++      puts_timer[1] <= 7'd0;
++    end else begin
++      // Tile 0
++      if (!dir_rxq_empty && (dir_rx_msg == MSG_PUTS || dir_rx_msg == MSG_PUTM) &&
++          dir_rx_src == 2'd0) begin
++        puts_inflight[0] <= 1'b0;
++        puts_timer[0]    <= 7'd0;
++      end else if (l1_0_req_valid && l1_0_req_flit[HDR_HEAD] &&
+
+$ grep -n "A_DATAFWD_SINGLE" tb_rtl_evidence/sby_k64/sva_l1_dir.sv
+246:  // ── A_DATAFWD_SINGLE (Q29 interim ruling) ─────────────────────────────────
+258:  // The RTL rejects such a duplicate with an $error (A_DATAFWD_SINGLE in
+281:    // ── A_DATAFWD_SINGLE (Q29): at most one DATAFWD in flight per requester ──
+```
+
+**Answer:** the worktree version **still contains** A_DATAFWD_SINGLE (lines 246, 258, 281) -
+the block committed in `74c8c7a` is present. The remaining worktree diff is purely the
+concurrent **B5** work (four new ports + the B5 PUTS/PUTM tracker; four hunks, none of which
+touch the A_DATAFWD_SINGLE block - verified: `git diff -- ... | grep -i datafwd` matches
+nothing). **The B5 work therefore does NOT need to rebase on `74c8c7a`** - it is already
+layered on top of it. Noted, not edited.
+
+#### F5 - ruling: F8 #10 (drop-and-flag)
+
+> F8 #10 ruling: the mux may drop an input flit when a source FIFO is full only if every
+> regression test asserts ovf_* == 0 at end-of-test. Step 3.1 entry criteria: all test files
+> must end with an ovf_* == 0 check.
+
+Recorded in this report (F8 section above) and in `QUESTIONS.md` Q30. No RTL change.
+
+```
+$ grep -n "ovf_" rtl/tile/intra_tile_mux.sv
+26:// Sticky flags: ovf_l1 / ovf_dir / ovf_nic (a source FIFO was full) and
+67:    output logic [NUM_VCS-1:0]    ovf_l1,
+68:    output logic [NUM_VCS-1:0]    ovf_dir,
+69:    output logic [NUM_VCS-1:0]    ovf_nic,
+104:    logic [NUM_VCS-1:0] ovf_l1_q, ovf_dir_q, ovf_nic_q, len_mismatch_q;
+284:    assign ovf_l1       = ovf_l1_q;
+285:    assign ovf_dir      = ovf_dir_q;
+286:    assign ovf_nic      = ovf_nic_q;
+290:    assign rx_oflow = dir_rx_oflow | (|ovf_l1_q) | (|ovf_dir_q) | (|ovf_nic_q);
+295:            ovf_l1_q <= '0; ovf_dir_q <= '0; ovf_nic_q <= '0; len_mismatch_q <= '0;
+317:            if (l1_req_valid && !push_l1)  ovf_l1_q[lane_l1]  <= 1'b1;
+318:            if (dir_rsp_valid && !push_dir) ovf_dir_q[lane_dir] <= 1'b1;
+319:            if (nic_rsp_valid && !push_nic) ovf_nic_q[lane_nic] <= 1'b1;
+
+$ grep -rn "ovf" tb_rtl_evidence/directed_intra_tile_mux/*.py tb_rtl_evidence/directed_intra_tile_mux/*.sv
+tb_rtl_evidence/directed_intra_tile_mux/test_intra_tile_mux.py:340:    assert int(dut.ovf_l1.value) & (1 << VC_REQ), "the full lane must be reported"
+tb_rtl_evidence/directed_intra_tile_mux/test_intra_tile_mux.py:345:    assert int(dut.ovf_l1.value) & (1 << VC_REQ)
+tb_rtl_evidence/directed_intra_tile_mux/test_intra_tile_mux.py:355:    assert not (int(dut.ovf_l1.value) & (1 << VC_REQ)), "reset must clear the flag"
+tb_rtl_evidence/directed_intra_tile_mux/tb_intra_tile_mux.sv:35:    output logic [3:0]            ovf_l1,
+tb_rtl_evidence/directed_intra_tile_mux/tb_intra_tile_mux.sv:36:    output logic [3:0]            ovf_dir,
+tb_rtl_evidence/directed_intra_tile_mux/tb_intra_tile_mux.sv:37:    output logic [3:0]            ovf_nic,
+tb_rtl_evidence/directed_intra_tile_mux/tb_intra_tile_mux.sv:67:        .ovf_l1        (ovf_l1),
+tb_rtl_evidence/directed_intra_tile_mux/tb_intra_tile_mux.sv:68:        .ovf_dir       (ovf_dir),
+tb_rtl_evidence/directed_intra_tile_mux/tb_intra_tile_mux.sv:69:        .ovf_nic       (ovf_nic),
+tb_rtl_evidence/directed_intra_tile_mux/tb_l1_tile_mux.sv:22:    logic [3:0] ovf_l1, ovf_dir, ovf_nic, len_mismatch;
+tb_rtl_evidence/directed_intra_tile_mux/tb_l1_tile_mux.sv:69:        .ovf_l1(ovf_l1), .ovf_dir(ovf_dir), .ovf_nic(ovf_nic),
+tb_rtl_evidence/directed_intra_tile_mux/tb_l1_tile_mux.sv:105:    wire _unused = &{1'b0, ovf_l1, ovf_dir, ovf_nic, len_mismatch,
+```
+
+The measurement behind the ruling: the only `ovf` assertions that exist today are the
+*negative control* in `test_intra_tile_mux.py` (the flag must be SET when a lane is full,
+and cleared by reset). **No mux test ends with an `ovf_* == 0` check**, the 4x4 test does not
+look at the flags, and the joint bench discards them (`_unused`). That is the gap the step-3.1
+entry criterion closes.
 
 Holding for supervisor release of 2.3 acceptance.
