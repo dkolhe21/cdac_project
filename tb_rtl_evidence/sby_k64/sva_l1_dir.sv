@@ -154,5 +154,44 @@ module sva_l1_dir import tile_pkg::*; (
                           ($past(l1_1_dispatch) && $past(l1_1_rx_msg) == MSG_PUTACK));
     end
   end
+  // ── A_DATAFWD_SINGLE (Q29 interim ruling) ─────────────────────────────────
+  // At most one DATAFWD may be in flight per line per requester.
+  //
+  // Observation: the directory consumes the head of its RX mailbox only in
+  // DIR_FWD_WAIT (rtl/directory/dir_ctrl.sv:295), so a cycle in which the
+  // mailbox head is a MSG_DATAFWD from requester X while the directory is in
+  // DIR_FWD_WAIT is one DATAFWD of X being accepted. This slice carries ONE
+  // directory line (see the file header), so "per line" is implied and the
+  // count is kept per requester.
+  //
+  // The environment assume - a requester never issues a second DATAFWD for
+  // the same line - is DEFERRED to the college machine (Q29 interim ruling).
+  // The RTL rejects such a duplicate with an $error (A_DATAFWD_SINGLE in
+  // rtl/directory/dir_ctrl.sv); this checker states the property the
+  // environment must not break.
+  logic [1:0] dfw_pops_0, dfw_pops_1;
+  logic dfw_pop_0, dfw_pop_1;
+  assign dfw_pop_0 = (dir_state == DIR_FWD_WAIT) && !dir_rxq_empty &&
+                     (dir_rx_msg == MSG_DATAFWD) && (dir_rx_src == 2'd0);
+  assign dfw_pop_1 = (dir_state == DIR_FWD_WAIT) && !dir_rxq_empty &&
+                     (dir_rx_msg == MSG_DATAFWD) && (dir_rx_src == 2'd1);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      dfw_pops_0 <= 2'd0;
+      dfw_pops_1 <= 2'd0;
+    end else begin
+      if (dfw_pop_0) dfw_pops_0 <= dfw_pops_0 + 2'd1;
+      else if (dir_state != DIR_FWD_WAIT) dfw_pops_0 <= 2'd0;
+      if (dfw_pop_1) dfw_pops_1 <= dfw_pops_1 + 2'd1;
+      else if (dir_state != DIR_FWD_WAIT) dfw_pops_1 <= 2'd0;
+    end
+  end
+
+  always_ff @(posedge clk) if (rst_n) begin
+    // ── A_DATAFWD_SINGLE (Q29): at most one DATAFWD in flight per requester ──
+    a_datafwd_single_0: assert (dfw_pops_0 <= 2'd1);
+    a_datafwd_single_1: assert (dfw_pops_1 <= 2'd1);
+  end
 endmodule
 `endif

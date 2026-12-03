@@ -1030,3 +1030,51 @@ silently pass under a different ruling.
 is recorded as interim and the test name pins it.
 
 **Status:** OPEN — the mux implements option 1; the supervisor ruling is required to close it.
+
+### Q29 confirmation — supervisor ruling R-B (applied, interim)
+
+**Ruling (R-B):** the DATAFWD second-copy policy is **reject with error, not idempotent**.
+A second DATAFWD for the same line from the same requester is a protocol violation: the
+directory **drops** it (the message is consumed, not applied) and reports it with `$error`.
+
+**What was changed (step 2.3, ruling R-B):**
+- `rtl/directory/dir_ctrl.sv` — a per-episode guard (`dfw_guard_addr`, `dfw_guard_src_mask`)
+  remembers the line and the requesters that already forwarded it in the current forward
+  episode. A second DATAFWD for the same line from the same requester sets `dfw_dup`: the
+  message is popped but **not** applied (no bank write, no DATA), and the simulation check
+  `A_DATAFWD_SINGLE` fires `$error`. The guard is disarmed when the forward episode ends
+  (the UNBLOCK that leaves `DIR_FWD_WAIT`).
+- `tb_rtl_evidence/sby_k64/sva_l1_dir.sv` — the SVA `A_DATAFWD_SINGLE`: at most one DATAFWD
+  in flight per line per requester. The directory consumes the head of its RX mailbox only
+  in `DIR_FWD_WAIT`, so a cycle in which the head is a `MSG_DATAFWD` from requester X while
+  the directory is in `DIR_FWD_WAIT` is one DATAFWD of X being accepted; the checker counts
+  those per requester for the current episode and asserts the count never exceeds 1.
+
+**Evidence:** ad-hoc bench `/tmp/opencode/tb_dfw_dup.sv` (not a repo file) drives
+GETS(tile0) → `DIR_E`, GETS(tile1) → `DIR_FWD_WAIT`, then a DATAFWD from tile 0 (accepted,
+one bank write) and a second DATAFWD from tile 0 for the same line:
+`ERROR: rtl/directory/dir_ctrl.sv:861: [A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x40
+from tile 0 — dropped (Q29 reject-with-error)` and the bank-write count stays at 1 (the
+duplicate is dropped, not applied). Raw output in `REPORT.md`.
+
+**Open items attached to this ruling.**
+- The formal *assume* (the environment never issues a second DATAFWD for the same line) is
+  **deferred to the college machine** — until it is added, the SVA states the property but
+  the unconstrained environment may violate it.
+- The SVA counts *accepted* DATAFWDs at the directory's RX head. A duplicate that the
+  directory drops is still counted (the message is consumed), so the property is a statement
+  about the traffic, not about the drop. The RTL drop is the mitigation.
+- The slice carries ONE directory line, so "per line" is implied in the SVA. With the
+  multi-entry directory (step 3.1) the checker must compare the line address as well.
+
+**Decision-agent sign-off (Q29 confirmed as reject-with-error, interim):**
+
+```
+Q29 ruling: reject-with-error, not idempotent        [confirmed]
+Applied in: rtl/directory/dir_ctrl.sv, tb_rtl_evidence/sby_k64/sva_l1_dir.sv
+Formal assume: deferred to the college machine
+Decision agent: ______________________   date: ____________
+```
+
+**Status:** INTERIM — the ruling is applied and verified in simulation; it stays interim until
+the formal assume lands on the college machine and the decision agent signs the block above.

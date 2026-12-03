@@ -129,6 +129,22 @@ module dir_ctrl import tile_pkg::*; #(
   logic [LINE_BITS-1:0] rx_data;
   logic rx_publish;
 
+  // ── Q29 ruling (R-B): reject a duplicate DATAFWD ─────────────────────────
+  // At most one DATAFWD may be in flight per line per requester. The guard
+  // remembers the line and the requesters that already forwarded it in the
+  // current forward episode; a second DATAFWD for the same line from the same
+  // requester is a protocol violation: the message is dropped (consumed, not
+  // applied) and reported with $error (A_DATAFWD_SINGLE).
+  logic                   dfw_guard_valid;
+  logic [ADDR_W-1:0]     dfw_guard_addr;
+  logic [TILE_COUNT-1:0] dfw_guard_src_mask;
+  logic                   dfw_guard_valid_d;
+  logic [ADDR_W-1:0]     dfw_guard_addr_d;
+  logic [TILE_COUNT-1:0] dfw_guard_src_mask_d;
+  logic                   dfw_dup;
+  logic [TILE_COUNT-1:0] dfw_src_bit;
+  assign dfw_src_bit = {{(TILE_COUNT-1){1'b0}}, 1'b1} << h_src;
+
   // ── helpers ───────────────────────────────────────────────────────────────
   function automatic logic [FLIT_W-1:0] mk_hdr(
       input msg_type_t m, input logic [TILE_ID_W-1:0] dst,
@@ -197,6 +213,10 @@ module dir_ctrl import tile_pkg::*; #(
     v_inv_sent_d = v_inv_sent;
     line_dirty_d = line_dirty;
     pop          = 1'b0;
+    dfw_guard_valid_d    = dfw_guard_valid;
+    dfw_guard_addr_d     = dfw_guard_addr;
+    dfw_guard_src_mask_d = dfw_guard_src_mask;
+    dfw_dup              = 1'b0;
 
     iss0_msg = MSG_RSVD0; iss0_dst = '0; iss0_addr = '0;
     iss0_data = '0; iss0_we = 1'b0; iss0_excl = 1'b0;
@@ -297,19 +317,36 @@ module dir_ctrl import tile_pkg::*; #(
       if (!rxq_empty) begin
         if (h_msg == MSG_DATAFWD) begin
           pop = 1'b1;
-          bank_req_valid    = 1'b1;
-          bank_req_is_write = 1'b1;
-          bank_req_dirty    = h_we;   // N3a: DATAFWD WE bit = dirty (owner held M)
-          bank_req_addr     = dline;
-          bank_req_wdata    = h_data;
-          bank_req_wstrb    = {LINE_BITS/8{1'b1}};
-          bank_req_source   = SRC_REMOTE;
-          valid_d           = 1'b1;              // B10: forward write allocates line
-          line_dirty_d      = h_we;
-          if (!data_sent) begin
-            send(MSG_DATA, req_tile, dline, h_data, 1'b0,
-                 (pending_op == POP_GETM));
-            data_sent_d = 1'b1;
+          // Q29 interim ruling (R-B): reject-with-error. A second DATAFWD for
+          // the same line from the same requester while one is in flight is a
+          // protocol violation: it is dropped (consumed, NOT applied) and
+          // reported with $error.
+          if (dfw_guard_valid && dfw_guard_addr == h_addr &&
+              dfw_guard_src_mask[h_src]) begin
+            dfw_dup = 1'b1;
+          end else begin
+            bank_req_valid    = 1'b1;
+            bank_req_is_write = 1'b1;
+            bank_req_dirty    = h_we;   // N3a: DATAFWD WE bit = dirty (owner held M)
+            bank_req_addr     = dline;
+            bank_req_wdata    = h_data;
+            bank_req_wstrb    = {LINE_BITS/8{1'b1}};
+            bank_req_source   = SRC_REMOTE;
+            valid_d           = 1'b1;              // B10: forward write allocates line
+            line_dirty_d      = h_we;
+            if (!data_sent) begin
+              send(MSG_DATA, req_tile, dline, h_data, 1'b0,
+                   (pending_op == POP_GETM));
+              data_sent_d = 1'b1;
+            end
+            // arm the guard: this requester has a DATAFWD in flight for this
+            // line. A different line restarts the guard (the directory holds
+            // one resident line).
+            dfw_guard_valid_d    = 1'b1;
+            dfw_guard_addr_d     = h_addr;
+            dfw_guard_src_mask_d = (dfw_guard_valid && dfw_guard_addr != h_addr)
+                                     ? dfw_src_bit
+                                     : (dfw_guard_src_mask | dfw_src_bit);
           end
         end else if (h_msg == MSG_PUTM) begin
           pop = 1'b1;
@@ -343,6 +380,9 @@ module dir_ctrl import tile_pkg::*; #(
           pop = 1'b1;                       // duplicate release: ignore (row 1050)
         end else if (h_msg == MSG_UNBLOCK && h_src == req_tile && data_sent) begin
           pop = 1'b1;
+          // the forward episode is over: no DATAFWD is in flight any more
+          dfw_guard_valid_d    = 1'b0;
+          dfw_guard_src_mask_d = '0;
           if (pending_op == POP_GETM) begin
             owner_d   = req_tile;
             sharers_d = (1 << req_tile);
@@ -685,6 +725,9 @@ module dir_ctrl import tile_pkg::*; #(
       rx_data <= '0;
       rx_oflow_o <= 1'b0;
       tx_oflow_o <= 1'b0;
+      dfw_guard_valid    <= 1'b0;
+      dfw_guard_addr     <= '0;
+      dfw_guard_src_mask <= '0;
     end else begin
       // ---- FSM ----
       state      <= state_d;
@@ -705,6 +748,9 @@ module dir_ctrl import tile_pkg::*; #(
       v_dirty    <= v_dirty_d;
       v_inv_sent <= v_inv_sent_d;
       line_dirty <= line_dirty_d;
+      dfw_guard_valid    <= dfw_guard_valid_d;
+      dfw_guard_addr     <= dfw_guard_addr_d;
+      dfw_guard_src_mask <= dfw_guard_src_mask_d;
 
       // ---- TX queue + serializer ----
       if (tx_push_ok) begin
@@ -802,6 +848,19 @@ module dir_ctrl import tile_pkg::*; #(
       end
       if (rx_publish && rxq_cnt[rx_push_vc] >= 3'd4 &&
           !(pop && h_vc == rx_push_vc)) rx_oflow_o <= 1'b1;
+`ifndef SYNTHESIS
+      // ── Assertion A_DATAFWD_SINGLE ────────────────────────────────────────
+      // Q29 interim ruling (R-B): at most one DATAFWD may be in flight per
+      // line per requester. A second DATAFWD for the same line from the same
+      // requester is rejected: the directory drops it (the message is
+      // consumed, not applied) and reports it here. The formal assume that a
+      // requester never issues a second DATAFWD for the same line is
+      // deferred to the college machine.
+      // Assertion ID: A_DATAFWD_SINGLE
+      if (dfw_dup)
+        $error("[A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x%0h from tile %0d — dropped (Q29 reject-with-error)",
+               h_addr, h_src);
+`endif
     end
   end
 
