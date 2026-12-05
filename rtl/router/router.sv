@@ -376,7 +376,6 @@ module router import tile_pkg::*; (
       out_valid[o] = 1'b0;
       out_flit[o]  = '0;
       out_vc[o]    = '0;
-      for (v = 0; v < NUM_VCS; v++) out_pop[o][v] = 1'b0;
 
       // the VC the link picks when it is idle: the round robin over the VCs
       found     = 1'b0;
@@ -402,9 +401,21 @@ module router import tile_pkg::*; (
           // an empty VC must not expose the uninitialised FIFO entry
           out_flit[o] = (out_cnt[o][v] != '0) ? out_head[o][v] : '0;
           out_vc[o]   = v[VC_W-1:0];
-          out_pop[o][v] = out_ready[o] && out_valid[o];
         end
     end
+  end
+
+  // ── the output pop: the downstream link's ready ─────────────────────────
+  // The pop is in its own combinational block: the VC and the valid of the
+  // link are computed WITHOUT the downstream's ready. Otherwise the mesh's
+  // ready path closes a combinational loop - the receiver's in_ready depends
+  // on the VC that the sender is presenting, and the sender's out_ready is
+  // the receiver's in_ready.
+  always_comb begin : comb_pop
+    for (int o = 0; o < NUM_PORTS; o++)
+      for (int v = 0; v < NUM_VCS; v++)
+        out_pop[o][v] = (link_served[o] == v[VC_W-1:0]) &&
+                         out_ready[o] && out_valid[o];
   end
 
   // ── the elastic pipeline moves ──────────────────────────────────────────

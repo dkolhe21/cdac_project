@@ -47,6 +47,8 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 38 | The step-4.2 acceptance: the full regression (23 suites, the router now 8 tests) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the router + the hourly RAM entry | Done | `/tmp/opencode/regress_42.sh` (the 23 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.2 section below |
 | 39 | Step 4.3: the structural `cpu_tile` - `rtl/tile/cpu_tile.sv` (new): the L1 (`l1_mesi_ctrl`), the intra-tile mux, the local directory (`dir_ctrl`), the L2 slice (`l2_ctrl`, which owns its `l2_bank`), the L2/memory adapter (`l2_mem_adapter`), the NIC and the 5-port router - ONE module, instantiated identically in every tile of the mesh (only the static `TILE_ID` differs; the tied-off mesh ports live in `mesh_top`, step 5.1); the memory tap stays OUTSIDE the synthesisable tile (`rtl/mem_tap/mem_tap.sv:5` is simulation-only), so the tile exposes the LLD memory channel `mem_rd/mem_wr/mem_addr/mem_wdata/mem_rdata/mem_ready`; the MUX-NIC MESSAGE BRIDGE realises the LLD's message-level MUX-NIC port on top of the flit-level mux and the message-level NIC (the bridge reassembles the mux's packet-atomic flit stream into ONE message: a header with LEN=1 is a control message, otherwise 8 body flits are accumulated into the 512-bit line, in the same layout as the NIC's own reassembler and the directory's); the bridge NEVER reads the HEAD bit of a body flit (the Q32 class of bug); the NIC's RX path is NOT used - the router's LOCAL output goes to the mux directly (the mux is the tile's NoC-side demultiplexer and routes by the header's DEST), through a one-deep link skid that breaks the UNOPTFLAT loop (the mux's ready depends on the incoming header); the new suite `tb_rtl_evidence/directed_cpu_tile/` (4 directed tests), red-first 4/4 FAIL against a stub tile, then 4/4 PASS; 5 mutation probes, 5 caught | Done | `make -C tb_rtl_evidence/directed_cpu_tile CPU_TILE=/tmp/opencode/cpu_tile_stub_pre43.sv` (red-first) ; `make -C tb_rtl_evidence/directed_cpu_tile` (green) ; `python3 /tmp/opencode/cpu_tile_mutations.py` ; `python3 /tmp/opencode/lint_cpu_tile.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module cpu_tile rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/cpu_tile_syn.vvp rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv` | RED: `** TESTS=4 PASS=0 FAIL=4 SKIP=0                         16220.01           0.09     183555.41  **` ; GREEN: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.18      15894.53  **` ; MUTATIONS: `5/5 caught` ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed (the cpu_tile, standalone)` + verilator exit 0 (11 `UNUSEDSIGNAL`, all in the pre-existing dependencies, NONE in `cpu_tile.sv`) ; SYNTH: `iverilog -DSYNTHESIS rc=0` ; the full blocks are in the Step 4.3 section below |
 | 40 | The step-4.3 acceptance: the full regression (24 suites, the tile now 4 tests) + lint (52/52 verilator, 58/58 full, 25/25 standalone for the new module) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the tile + the hourly RAM entry | Done | `/tmp/opencode/regress_43.sh` (the 24 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/lint_cpu_tile.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed (the cpu_tile, standalone)` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.3 section below |
+| 41 | Step 5.1: the 2x2 `mesh_top` - `rtl/mesh/mesh_top.sv` (new): four `cpu_tile` instances wired into the WP §3.6 2x2 mesh (TILE_ID = 2*X + Y: T0=(0,0) SW, T1=(0,1) NW, T2=(1,0) SE, T3=(1,1) NE; X runs west->east, Y runs south->north); the four corner tie-offs of §3.6 (T0:N,E / T1:S,E / T2:N,W / T3:S,W - the other two ports of every corner are tied off: `in_valid = 0`, `out_ready = 0`, so the router can never put a flit on them and their per-VC output credit stays at 4, which is the observable proof); the four links are ready/valid point-to-point wires (the sender's output credit is its own output-FIFO slot count; the pop is gated by the receiver's `in_ready`); the mesh exposes every tile's core port, memory channel and observability, plus the per-(tile, port, VC) credit-return pulse as the PATH PROOF; the new suite `tb_rtl_evidence/directed_mesh_2x2/` (5 directed tests: the local hit crosses no link, the one-hop remote, the two-hop XY remote, the reverse diagonal, the flags/credits), red-first 5/5 FAIL against a stub mesh, then 5/5 PASS; 5 mutation probes, 5 caught; the router's `comb_link` block was split so that the output pop (the only user of the downstream's `out_ready`) sits in its own `always_comb` - otherwise the mesh's ready path closed a combinational loop through the VC (Verilator UNOPTFLAT) | Done | `make -C tb_rtl_evidence/directed_mesh_2x2 MESH_TOP=/tmp/opencode/mesh_top_stub_pre51.sv` (red-first) ; `make -C tb_rtl_evidence/directed_mesh_2x2` (green) ; `python3 /tmp/opencode/mesh_top_mutations.py` ; `python3 /tmp/opencode/lint_mesh_top.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module mesh_top rtl/pkg/tile_pkg.sv ... rtl/mesh/mesh_top.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/mesh_top_syn.vvp rtl/pkg/tile_pkg.sv ... rtl/mesh/mesh_top.sv` | RED: `** TESTS=5 PASS=0 FAIL=5 SKIP=0                         200300.01           1.39     144436.69  **` (every test: `AssertionError: tile N never got a response`) ; GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0                         10180.01           1.54       6606.03  **` ; MUTATIONS: `MUT-A..MUT-E: CAUGHT` (5/5) ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed (the mesh_top, standalone)` ; VERILATOR: 11 UNUSEDSIGNAL (the allow-list), 0 UNOPTFLAT ; the full blocks are in the Step 5.1 section below |
+| 42 | The step-5.1 acceptance: the full regression (25 suites, the mesh now 5 tests) + lint (52/52 verilator, 58/58 full, 25/25 standalone for the new module) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the mesh + the hourly RAM entry | Done | `/tmp/opencode/regress_51.sh` (the 25 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/lint_mesh_top.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed (the mesh_top, standalone)` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 5.1 section below |
 
 
 ## G1-explorer block (verbatim)
@@ -8256,6 +8258,360 @@ design, and the mutation script expects 20/20.)
 - **The L1 has no ready on its NoC request** - the mux's deep per-VC queue absorbs the burst and
   the mux's sticky `ovf_l1` flag is the evidence. Pre-existing in the frozen `l1_mesi_ctrl.sv`.
 
+### Step 5.1 - the 2x2 mesh_top
+
+One commit on `rtl-build` (nothing pushed; `origin/main` is still `ca52bd3`):
+
+| commit | what |
+|---|---|
+| (this commit) | `step 5.1: 2x2 mesh_top, corner tie-offs, end-to-end coherence` - `rtl/mesh/mesh_top.sv` (new), `rtl/router/router.sv` (the `comb_link` split, see below), the new suite `tb_rtl_evidence/directed_mesh_2x2/`, this section and the RAM entry |
+
+#### The topology (WP §3.5 and §3.6, normative - quoted)
+
+- "**Topology.** 2D mesh. One 5-port router module is instantiated at every tile position; unused
+  edge/corner ports are tied off and synthesis prunes the tied-off logic (a corner tile has 3 active
+  ports but uses the same module)." (§3.5)
+- "**Tile-ID encoding, numbering, and corner ports.** ... for 2×2, X = addr[12], Y = addr[11], so
+  TILE_ID = 2·X + Y ... Tile numbering follows: T0 = (X=0, Y=0), T1 = (0,1), T2 = (1,0), T3 = (1,1)
+  for 2×2 ... The X axis runs west→east (X=0 is the west edge); the Y axis runs south→north (Y=0 is
+  the south edge). Corner-tile active ports follow: T0:N,E, T1:S,E, T2:N,W, T3:S,W (LOCAL on every
+  tile). These assignments are normative and match the approved LLD. **Mesh position:** tile T at
+  (X, Y) sits at mesh row Y, column X ... The static TILE_ID input (§5) is tied off to this value at
+  the mesh top level." (§3.6)
+
+The mesh that follows from that table:
+
+```
+        N          S          N          S
+        |          |          |          |
+   T1 (NW) --- E --- T3 (NE)
+        |                      |
+        |                      |
+   T0 (SW) --- E --- T2 (SE)
+```
+
+| tile | (X,Y) | active mesh ports | tied off | the static `TILE_ID` |
+|---|---|---|---|---|
+| T0 | (0,0) SW | N, E | S, W | 0 |
+| T1 | (0,1) NW | S, E | N, W | 1 |
+| T2 | (1,0) SE | N, W | S, E | 2 |
+| T3 | (1,1) NE | S, W | N, E | 3 |
+
+The mesh port order inside a tile is the WP §3.6 order - 0 = N, 1 = S, 2 = E, 3 = W - and it maps onto
+the router's ports LOCAL = 0, N = 1, S = 2, E = 3, W = 4 (mesh port *g* drives the router's port
+*g+1*), the same mapping the accepted step-4.3 tile uses.
+
+#### What `rtl/mesh/mesh_top.sv` does
+
+- **Four `cpu_tile` instances** (the accepted step-4.3 tile), one per position, differing only in the
+  static `TILE_ID` parameter (`TILE_ID = 2*X + Y`).
+- **The four links**: one ready/valid point-to-point wire per (tile, mesh port). The sender's
+  `out_ready` is the receiver's `in_ready`; the receiver's `in_valid/flit/vc` are the sender's
+  `out_valid/flit/vc`. The sender's per-VC output credit is its own output-FIFO slot count and the
+  pop is gated by the downstream's `in_ready` - so a credit returns exactly when the downstream FIFO
+  advances.
+- **The four tie-offs**: a port with no neighbour carries no flit and accepts no flit (`in_valid = 0`,
+  `out_ready = 0`). The router can therefore never put a flit on it, and its per-VC output credit
+  stays at 4 - which is the observable proof that the tie-off worked (checked by the suite).
+- **The memory tap stays outside**: `rtl/mem_tap/mem_tap.sv:5` is simulation-only, so the mesh
+  exposes the four LLD memory channels (`mem_rd/mem_wr/mem_addr/mem_wdata/mem_rdata/mem_ready`) and
+  the parent (the directed bench, the FPGA build of step 6.1) connects the backing stores.
+- **The path proof**: the router's credit-return pulse (`in_credit_ret`) fires on the cycle after it
+  CAPTURES a flit from an input port. The mesh exports it per (tile, port, VC), so the suite can name
+  every hop of a route and check that exactly the expected hops happened.
+- **The observability**: every tile's L1/directory/NIC state, the overflow and mismatch flags, the
+  NIC credits and the router's per-(port, VC) output credits are brought out to the mesh's ports.
+- **2×2 only**: the peer table above IS the 2×2 corner table of §3.6, so at any other `N` the table
+  would be wrong. The module says so with a compile-time-ish assertion (`A_MESH_2X2`, inside
+  `ifndef SYNTHESIS`): `$error("[A_MESH_2X2] mesh_top is the 2x2 mesh (WP §3.6) but N=%0d ...")`.
+  The 4×4 mesh and the DMA tile are different structures (steps 6.2 / the FPGA build).
+
+#### The router's `comb_link` split (the one change to an accepted module)
+
+With the four tiles wired together, Verilator reported a combinational loop:
+
+```
+%Warning-UNOPTFLAT: rtl/tile/cpu_tile.sv:165:40: Signal unoptimizable: Circular combinational logic: 'mesh_top.g_tile[3].u_cpu_tile.rt_out_ready'
+    rtl/router/router.sv:370:3:      Example path: ALWAYS
+    rtl/router/router.sv:101:46:     Example path: mesh_top.g_tile[3].u_cpu_tile.u_router.out_vc[2]
+    rtl/mesh/mesh_top.sv:155:42:     Example path: ASSIGNW
+    rtl/mesh/mesh_top.sv:127:26:     Example path: mesh_top.l_out_ready[3][1]
+    rtl/tile/cpu_tile.sv:497:37:     Example path: ASSIGNW
+```
+
+The chain is the mesh's ready path: the receiver's `in_ready` depends on the VC that the sender is
+presenting (`in_ready[p] = (in_cnt[p][in_vc[p]] != DEPTH)`), the receiver's `in_ready` is the sender's
+`out_ready`, and the sender's `out_vc` was computed in the SAME `always_comb` block as the output pop
+(the only user of `out_ready`). Verilator's block-level dependency analysis therefore links the
+sender's `out_vc` to the downstream's `out_ready`, and the mesh closes the loop.
+
+The fix is structural and behaviour-preserving: the output pop now sits in its own `always_comb`
+block (`comb_pop`), so the VC and the valid of a link are computed WITHOUT the downstream's ready:
+
+```systemverilog
+  // ── the output pop: the downstream link's ready ─────────────────────────
+  always_comb begin : comb_pop
+    for (int o = 0; o < NUM_PORTS; o++)
+      for (int v = 0; v < NUM_VCS; v++)
+        out_pop[o][v] = (link_served[o] == v[VC_W-1:0]) &&
+                         out_ready[o] && out_valid[o];
+  end
+```
+
+The pop is still asserted for the served VC only, with the same `out_ready && out_valid` term, so the
+router's behaviour is unchanged - the accepted step-4.2 router suite is still 8/8 PASS and the
+accepted step-4.3 tile suite is still 4/4 PASS. `UNOPTFLAT` is gone.
+
+#### The directed suite - `tb_rtl_evidence/directed_mesh_2x2/`
+
+Five directed tests against the real module:
+
+1. **T1_local_no_mesh** - tile 0 reads a line homed at tile 0: the tile's OWN directory serves it
+   (`dir_valid = 1`, `dir_state = E`, `dir_owner = 0`, the L1 in E) and **NOT ONE flit enters any
+   router** (no credit-return pulse anywhere, every router credit back at 4).
+2. **T2_one_hop_remote** - tile 0 reads a line homed at tile 2: the home directory serves it
+   (`dir_owner = 0` at tile 2, tile 0's and tile 2's requester state untouched) and the route is
+   checked hop by hop - the REQUEST (VC 0) is captured only by tile 2's WEST port, the REPLY (VC 2:
+   the DATA and the UNBLOCK) by tile 2's WEST and tile 0's EAST.
+3. **T3_two_hop_remote** - tile 0 reads a line homed at tile 3: the XY route takes the X move first
+   (EAST to tile 2) and then the Y move (NORTH to tile 3) - the REQUEST is captured by tile 2's WEST
+   and tile 3's SOUTH, the REPLY by tile 3's SOUTH, tile 2's WEST, tile 1's EAST and tile 0's NORTH
+   (the mirrored route). The transit tile 2's directory served nothing.
+4. **T4_reverse_diagonal** - tile 3 reads a line homed at tile 0: the mirror image - the REQUEST goes
+   WEST to tile 1 and then SOUTH to tile 0, the REPLY comes back EAST then NORTH.
+5. **T5_flags_and_credits** - a local miss, a one-hop remote miss and a remote miss in the other
+   direction: no `ovf_l1` / `ovf_dir` / `ovf_nic` / `len_mismatch` / `rx_oflow` /
+   `nic_len_mismatch` / `nic_vc_mismatch` flag is raised on ANY tile, every NIC credit is back at 4
+   and every router's per-VC output credit is back at 4 - which also proves that no tied-off port
+   ever carried a flit.
+
+Every test also runs `check_tieoffs()`: on each tied-off port every VC's output credit must still be
+4 and no flit may ever have been captured there.
+
+The testbench owns the memory (the `mem_tap` is simulation-only) and preloads a line through a
+write-only backdoor, so the data that comes back is a known pattern and not a zero line. The suite
+knobs the module under test through the Makefile (`MESH_TOP ?=`), which is what makes the red-first
+baseline below possible.
+
+##### RED (test first) - against a stub mesh with the same port list and no behaviour
+
+The baseline stub is the state of the repository before this step (there was no `mesh_top`):
+
+```
+$ cd tb_rtl_evidence/directed_mesh_2x2 && rm -rf sim_build && make MESH_TOP=/tmp/opencode/mesh_top_stub_pre51.sv
+     0.00ns INFO     cocotb.regression                  running test_mesh_2x2.test_T1_local_no_mesh (1/5)
+                                                            raise AssertionError(f"tile {tile} never got a response")
+                                                        AssertionError: tile 0 never got a response
+ 40060.00ns INFO     cocotb.regression                  running test_mesh_2x2.test_T2_one_hop_remote (2/5)
+                                                        AssertionError: tile 0 never got a response
+ 80120.00ns INFO     cocotb.regression                  running test_mesh_2x2.test_T3_two_hop_remote (3/5)
+                                                        AssertionError: tile 0 never got a response
+120180.00ns INFO     cocotb.regression                  running test_mesh_2x2.test_T4_reverse_diagonal (4/5)
+                                                        AssertionError: tile 3 never got a response
+160240.01ns INFO     cocotb.regression                  running test_mesh_2x2.test_T5_flags_and_credits (5/5)
+                                                        AssertionError: tile 1 never got a response
+                                                        ** test_mesh_2x2.test_T1_local_no_mesh       FAIL       40060.00           0.28     144634.02  **
+                                                        ** test_mesh_2x2.test_T2_one_hop_remote      FAIL       40060.00           0.27     148666.56  **
+                                                        ** test_mesh_2x2.test_T3_two_hop_remote      FAIL       40060.00           0.27     147638.89  **
+                                                        ** test_mesh_2x2.test_T4_reverse_diagonal    FAIL       40060.00           0.29     136761.39  **
+                                                        ** test_mesh_2x2.test_T5_flags_and_credits   FAIL       40060.00           0.27     148427.93  **
+                                                        ** TESTS=5 PASS=0 FAIL=5 SKIP=0                        200300.01           1.39     144436.69  **
+$ echo $?
+2
+```
+
+Every test fails for the RIGHT reason: the core gets no response (the mesh does not exist), and the
+failure is the same one the suite would report for a broken link.
+
+##### GREEN - against `rtl/mesh/mesh_top.sv`
+
+```
+$ cd tb_rtl_evidence/directed_mesh_2x2 && rm -rf sim_build && make
+     0.00ns INFO     cocotb.regression                  running test_mesh_2x2.test_T1_local_no_mesh (1/5)
+   920.00ns INFO     cocotb.regression                  running test_mesh_2x2.test_T2_one_hop_remote (2/5)
+  2420.00ns INFO     cocotb.regression                  running test_mesh_2x2.test_T3_two_hop_remote (3/5)
+  4420.01ns INFO     cocotb.regression                  running test_mesh_2x2.test_T4_reverse_diagonal (4/5)
+  6420.01ns INFO     cocotb.regression                  running test_mesh_2x2.test_T5_flags_and_credits (5/5)
+                                                        ** test_mesh_2x2.test_T1_local_no_mesh       PASS         920.00           0.13       7344.94  **
+                                                        ** test_mesh_2x2.test_T2_one_hop_remote      PASS        1500.00           0.28       5416.15  **
+                                                        ** test_mesh_2x2.test_T3_two_hop_remote      PASS        2000.00           0.29       6823.93  **
+                                                        ** test_mesh_2x2.test_T4_reverse_diagonal    PASS        2000.00           0.29       6795.76  **
+                                                        ** test_mesh_2x2.test_T5_flags_and_credits   PASS        3760.00           0.55       6836.27  **
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                         10180.01           1.54       6606.03  **
+$ echo $?
+0
+```
+
+##### The mutation probes (5/5 caught)
+
+```
+$ python3 /tmp/opencode/mesh_top_mutations.py
+MUT-A: CAUGHT  | ** TESTS=5 PASS=1 FAIL=4 SKIP=0                        161450.01          17.71       9116.71  ** | raise AssertionError(f"tile {tile} never got a response")
+MUT-B: CAUGHT  | ** TESTS=5 PASS=3 FAIL=2 SKIP=0                         10180.01           1.70       5998.18  ** | AssertionError: the reply took {(1, 2), (0, 0), (3, 1), (2, 0), (2, 3), (0, 2)} (want {(0, 0), (1, 2), (2, 3), (3, 1)})
+MUT-C: CAUGHT  | ** TESTS=5 PASS=1 FAIL=4 SKIP=0                        121420.01          13.51       8985.51  ** | raise AssertionError(f"tile {tile} never got a response")
+MUT-D: CAUGHT  | ** TESTS=5 PASS=1 FAIL=4 SKIP=0                        161450.01          18.46       8747.23  ** | raise AssertionError(f"tile {tile} never got a response")
+MUT-E: CAUGHT  | ** TESTS=5 PASS=2 FAIL=3 SKIP=0                         10180.01           1.58       6453.10  ** | AssertionError: the request took set() (want {(2, 3)})
+$ echo $?
+0
+```
+
+| mutant | what it breaks | caught by |
+|---|---|---|
+| MUT-A | the facing port of the WEST link is WEST itself (the peer reads its own WEST port instead of its EAST) | T2/T3/T4/T5 (the remote traffic never arrives) |
+| MUT-B | tile 2's NORTH link points at tile 1 instead of tile 3 | T3/T4 (the reply takes the wrong hops) |
+| MUT-C | every tile claims to be tile 0 (the static tile id is broken) | T2/T3/T4/T5 (the home directory is never the right one) |
+| MUT-D | the link reads the peer's SAME port instead of the facing one | T2/T3/T4/T5 (the remote traffic never arrives) |
+| MUT-E | the credit-return pulses are not exported | T2/T3/T4/T5 (the path proof is empty) |
+
+MUT-A is the bug this step actually had (the first draft of `opp_of` mapped WEST to WEST), and the
+suite caught it - which is why the peer/port tables are now covered by mutations and not only by the
+golden route assertions.
+
+#### The mesh's own lint and synthesis build
+
+The mesh is a NEW module, so it is not in `lint/coding_rules.json`'s module list (the canonical
+25-rule set covers `l1_mesi_ctrl` and `dir_ctrl`; the mux, the bank and the adapter are covered by
+the standalone elaboration checks in `lint/check_rules.py`). The mesh is checked with the SAME tools
+and the SAME flags. The canonical rule set itself is applied to the mesh too - in memory, without
+touching the frozen module list (the gate count must stay 52/52 and 58/58):
+
+```
+$ python3 /tmp/opencode/lint_mesh_top.py
+RESULT: PASS - 25/25 coding-rule checks passed (the mesh_top, standalone)
+```
+
+```
+$ verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module mesh_top rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv rtl/mesh/mesh_top.sv
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:118:25: Bits of signal are not used: 'rx_data'[511:448]
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:122:9: Signal is not used: 'rx_we'
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:218:23: Signal is not used: 'ca_dirty'
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:243:23: Signal is not used: 'rx_dirty'
+%Warning-UNUSEDSIGNAL: rtl/directory/dir_ctrl.sv:168:25: Bits of signal are not used: 'rx_data'[511:448]
+%Warning-UNUSEDSIGNAL: rtl/nic/nic.sv:77:67: Bits of function variable are not used: 'f'[63:48,43:0]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:209:32: Bits of function variable are not used: 'f'[55:0]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:212:27: Bits of function variable are not used: 'dest'[7:2]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:279:22: Bits of function variable are not used: 'best'[31:2]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:342:18: Bits of function variable are not used: 'best'[31:3]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:371:15: Bits of function variable are not used: 'best'[31:2]
+$ echo $?
+0
+```
+
+All 11 warnings are `UNUSEDSIGNAL` (on the allow-list of the canonical rule CR02), **none** is in
+`rtl/mesh/mesh_top.sv` or `rtl/tile/cpu_tile.sv` - they are all in the pre-existing dependencies.
+There is **no** `UNOPTFLAT` (the `comb_link` split above), no `WIDTHEXPAND` and no `WIDTHTRUNC`
+(those are NOT on the allow-list).
+
+```
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/mesh_top_syn.vvp rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv rtl/mesh/mesh_top.sv
+$ echo $?
+0
+```
+
+(The `-DSYNTHESIS` build has no warning at all: the frozen `dir_ctrl.sv`'s `$error` calls are inside
+`ifndef SYNTHESIS`, so they disappear in a synthesis build.)
+
+#### The step-5.1 acceptance - the full regression (25 suites)
+
+```
+$ /tmp/opencode/regress_51.sh
+===== l1_array (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05      99884.38  **
+===== dir_array (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                            9828.00           0.10     101393.58  **
+===== dir_evict (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                             20797.00           0.26      81324.26  **
+===== intra_tile_mux (11) =====
+                                                        ** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      88889.82  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46715.59  **
+===== l1_tile_mux joint (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      59537.36  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.02     102277.87  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      98259.21  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      81326.32  **
+===== dfw_dup (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.01     104452.64  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1610.00           0.01     128515.12  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.03      78490.92  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      94107.21  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                        1110.00           0.02      62235.07  **
+===== nic (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01     100421.28  **
+===== router (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.32      10411.01  **
+===== cpu_tile (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.18      15828.79  **
+===== mesh_2x2 (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                         10180.01           1.53       6664.96  **
+===== tb/directed bank (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      82481.75  **
+===== tb/directed joint_direct (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      73347.90  **
+===== tb/directed joint_mem (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                              2380.01           0.03      87305.26  **
+===== smoke test_clocked (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      35498.13  **
+===== smoke test_smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 1.00           0.00        897.96  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.03      72196.02  **
+---- (exit 2; the failures above are shown in the suite log)
+                                                        AssertionError: NEG1: FWD_GETS present - skip-fault not present
+                                                        AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5810.02           0.08      69816.90  **
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+(The `f1_forward` suite's two FAILs are its two EXPECTED negative controls - the suite exits 2 by
+design, and the mutation script expects 20/20.)
+
+#### The known limits of this step (not fixed here)
+
+- **The mesh is 2×2 only** - the peer table is the §3.6 2×2 corner table. The 4×4 mesh is a different
+  structure (and the DMA tile is a structural VARIANT of a cpu_tile, §3.1/§3.11), so `mesh_top`
+  refuses to run at any other `N` (`A_MESH_2X2`).
+- **The owner-GETS path leaves a stale UNBLOCK in the directory mailbox** (the DIR_E case does not
+  pop it), which wedges the directory FSM: the pop arbitration is a fixed priority
+  RESP > INV > FWD > REQ, so a stale UNBLOCK in VC_RESP blocks every other VC and a later
+  `DIR_MEM_WAIT` waits forever for a matching UNBLOCK. Pre-existing in the frozen `dir_ctrl.sv`, NOT
+  introduced by 5.1, and not fixable here (`rtl/directory/dir_ctrl.sv` is byte-frozen by
+  `rtl/FROZEN.md5`). The directed suite therefore stays off that path: one remote transaction per
+  home directory per test (each test resets the mesh, which is why T1..T5 use distinct home lines).
+- **The router's LOCAL output link drains ONE VC at a time** (packet-atomic), because the NIC's
+  reassembler is single-message. Inherited from the accepted step-4.1 NIC.
+- **The bridge carries ONE message at a time** - the NIC accepts one message and the bridge holds
+  the next packet's body until the NIC's `in_ready`. A throughput limit, not a correctness one.
+- **The memory tap stays outside the synthesisable mesh** - the parent owns the backing stores
+  (step 6.1 connects them to the FPGA's DDR).
+
 Step 3.1 accepted by supervisor 2026-12-04.
 
-Holding for supervisor release of step 4.3.
+Holding for supervisor release of step 5.1.
