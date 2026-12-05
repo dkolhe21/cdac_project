@@ -45,6 +45,8 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 36 | The step-4.1 acceptance: the full regression (22 suites, the mux now 12 tests) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the NIC + the hourly RAM entry | Done | `/tmp/opencode/regress_41.sh` (the 22 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.1 section below |
 | 37 | Step 4.2: the 5-port wormhole router - `rtl/router/router.sv` (new): per (input port, VC) 4-deep input FIFO + age + route + packet-in-progress + remaining-flit count; the four-stage pipeline RC (route compute) -> VA (VC allocation) -> SA (switch arbitration) -> ST (switch traversal) = 4 cycles of hop latency; per (output port, VC) 4-deep output FIFO + a 4-bit credit counter + the wormhole path reservation (the owner input port and the remaining flits); the class priority RESP > INV > FWD > REQ at both arbitration levels, overridden by the age escape at 5 rounds (the bound 5 + 3 + 5 = 13); the output switch arbiter is PORT-granular (round robin over the 5 input ports, not over the 20 (port, VC) pairs - WP §3.5 obligation (a)); the header/body distinction is NEVER taken from the HEAD bit (the Q32 class of bug - a body flit's bit 41 is line data), the router knows a flit is a body because a packet is already in progress on that (input port, VC); the new suite `tb_rtl_evidence/directed_router/` (8 directed tests), red-first 8/8 FAIL against a stub router, then 8/8 PASS; 5 mutation probes, 5 caught | Done | `make -C tb_rtl_evidence/directed_router ROUTER=/tmp/opencode/router_stub_pre42.sv` (red-first) ; `make -C tb_rtl_evidence/directed_router` (green) ; `python3 /tmp/opencode/router_mutations.py` ; `python3 /tmp/opencode/lint_router.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module router rtl/pkg/tile_pkg.sv rtl/router/router.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/router_syn.vvp rtl/pkg/tile_pkg.sv rtl/router/router.sv` | RED: `** TESTS=8 PASS=0 FAIL=8 SKIP=0                           10470.01           0.06     185615.32  **` ; GREEN: `** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.28      11894.50  **` ; MUTATIONS: `MUTATION RESULT: 5/5 caught` ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed (the router, standalone)` + verilator exit 0 (only `UNUSEDSIGNAL`, on the CR02 allow-list) ; SYNTH: `iverilog -DSYNTHESIS rc=0` ; the full blocks are in the Step 4.2 section below |
 | 38 | The step-4.2 acceptance: the full regression (23 suites, the router now 8 tests) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the router + the hourly RAM entry | Done | `/tmp/opencode/regress_42.sh` (the 23 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.2 section below |
+| 39 | Step 4.3: the structural `cpu_tile` - `rtl/tile/cpu_tile.sv` (new): the L1 (`l1_mesi_ctrl`), the intra-tile mux, the local directory (`dir_ctrl`), the L2 slice (`l2_ctrl`, which owns its `l2_bank`), the L2/memory adapter (`l2_mem_adapter`), the NIC and the 5-port router - ONE module, instantiated identically in every tile of the mesh (only the static `TILE_ID` differs; the tied-off mesh ports live in `mesh_top`, step 5.1); the memory tap stays OUTSIDE the synthesisable tile (`rtl/mem_tap/mem_tap.sv:5` is simulation-only), so the tile exposes the LLD memory channel `mem_rd/mem_wr/mem_addr/mem_wdata/mem_rdata/mem_ready`; the MUX-NIC MESSAGE BRIDGE realises the LLD's message-level MUX-NIC port on top of the flit-level mux and the message-level NIC (the bridge reassembles the mux's packet-atomic flit stream into ONE message: a header with LEN=1 is a control message, otherwise 8 body flits are accumulated into the 512-bit line, in the same layout as the NIC's own reassembler and the directory's); the bridge NEVER reads the HEAD bit of a body flit (the Q32 class of bug); the NIC's RX path is NOT used - the router's LOCAL output goes to the mux directly (the mux is the tile's NoC-side demultiplexer and routes by the header's DEST), through a one-deep link skid that breaks the UNOPTFLAT loop (the mux's ready depends on the incoming header); the new suite `tb_rtl_evidence/directed_cpu_tile/` (4 directed tests), red-first 4/4 FAIL against a stub tile, then 4/4 PASS; 5 mutation probes, 5 caught | Done | `make -C tb_rtl_evidence/directed_cpu_tile CPU_TILE=/tmp/opencode/cpu_tile_stub_pre43.sv` (red-first) ; `make -C tb_rtl_evidence/directed_cpu_tile` (green) ; `python3 /tmp/opencode/cpu_tile_mutations.py` ; `python3 /tmp/opencode/lint_cpu_tile.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module cpu_tile rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/cpu_tile_syn.vvp rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv` | RED: `** TESTS=4 PASS=0 FAIL=4 SKIP=0                         16220.01           0.09     183555.41  **` ; GREEN: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.18      15894.53  **` ; MUTATIONS: `5/5 caught` ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed (the cpu_tile, standalone)` + verilator exit 0 (11 `UNUSEDSIGNAL`, all in the pre-existing dependencies, NONE in `cpu_tile.sv`) ; SYNTH: `iverilog -DSYNTHESIS rc=0` ; the full blocks are in the Step 4.3 section below |
+| 40 | The step-4.3 acceptance: the full regression (24 suites, the tile now 4 tests) + lint (52/52 verilator, 58/58 full, 25/25 standalone for the new module) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the tile + the hourly RAM entry | Done | `/tmp/opencode/regress_43.sh` (the 24 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/lint_cpu_tile.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed (the cpu_tile, standalone)` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.3 section below |
 
 
 ## G1-explorer block (verbatim)
@@ -7938,8 +7940,10 @@ the acyclicity.
 - **The `dir_ctrl` array is not yet in the formal harness** - `tb_rtl_evidence/sby_k64/` and
   `college_formal/` still bind the pre-3.2 port list (they compile the old `dir_ctrl.sv`
   copy). The formal harness update is step 5.2 (no formal run in this round).
-- **The NIC and the router are not yet wired into a tile** - `rtl/tile/cpu_tile.sv` (step 4.3)
-  does not exist yet, so the NIC and the router are exercised by their own directed suites only.
+- **The tile exists, the mesh does not** - `rtl/tile/cpu_tile.sv` (step 4.3) now wires the NIC and
+  the router into a tile and is exercised by `tb_rtl_evidence/directed_cpu_tile/`, but
+  `rtl/mesh/mesh_top.sv` (step 5.1) does not exist yet: the tile's four mesh ports are driven by
+  the bench, not by a neighbour tile. The end-to-end 2x2 coherence is step 5.1.
 - **The router's back-to-back single-flit packets cost 2 cycles each** - the wormhole path is
   released when the flit is TRANSMITTED (§3.5), so the next header of the same VC waits for the
   pop. This is a throughput limit of the specified release point, not a correctness one; a
@@ -7949,4 +7953,309 @@ the acyclicity.
 
 Step 3.1 accepted by supervisor 2026-12-04.
 
-Holding for supervisor release of step 4.2.
+### Step 4.3 - the structural cpu_tile
+
+One commit on `rtl-build` (nothing pushed; `origin/main` is still `ca52bd3`):
+
+| commit | what |
+|---|---|
+| (this commit) | `step 4.3: cpu_tile integration — local vs remote traffic` - `rtl/tile/cpu_tile.sv` (new), the new suite `tb_rtl_evidence/directed_cpu_tile/`, this section and the RAM entry |
+
+#### The tile (WP §3.1, normative - quoted)
+
+- "**A CPU tile is structurally identical across the mesh**" - the table of §3.1 lists the core
+  interface, the L1 cache, the L2 bank, the directory array, the NIC, the router, the memory tap
+  and the intra-tile mux.
+- "**Intra-tile mux.** Routes local vs. remote requests; routes incoming packets by message type.
+  **An L1 miss on a line homed at this tile is routed directly to the local L2/directory controller
+  — no NIC or NoC traversal**" (WP §3.1, block 8; the R1 ruling).
+- "**Memory tap.** Behavioural backing store for this tile's home address slice; connects **only**
+  to the L2/directory controller (fills and write-backs). It is **not** on the network datapath —
+  the NIC connects directly to the router LOCAL port" (WP §3.1, block 7).
+
+`rtl/tile/cpu_tile.sv` is the structural composition of exactly those blocks:
+
+| block | instance | notes |
+|---|---|---|
+| L1 cache | `l1_mesi_ctrl u_l1` | the R3 bank port is disabled: every datum arrives as a DATA message (§3.3) |
+| intra-tile mux | `intra_tile_mux u_mux` | the tile's NoC-side demultiplexer (routes by the header's DEST) |
+| directory | `dir_ctrl u_dir` | `DMA_EN = 1'b0` (the DMA tile is step 6.2) |
+| L2 slice | `l2_ctrl u_l2` | `l2_ctrl` owns its `l2_bank` |
+| L2/memory adapter | `l2_mem_adapter u_adp` | the reference `dir_ctrl`↔`l2_ctrl` wiring, and the memory channel |
+| NIC | `nic u_nic` | the accepted step-4.1 NIC, unchanged |
+| router | `router u_router` | the accepted step-4.2 router, unchanged |
+| memory tap | **outside the tile** | `rtl/mem_tap/mem_tap.sv:5` is simulation-only; the tile exposes the LLD memory channel `mem_rd/mem_wr/mem_addr/mem_wdata/mem_rdata/mem_ready` and the parent connects the store |
+
+The mesh port mapping is the WP §3.6 mapping: mesh index 0 = N, 1 = S, 2 = E, 3 = W, and the
+router's ports are LOCAL = 0, N = 1, S = 2, E = 3, W = 4, so mesh port *g* drives the router's
+port *g+1*.
+
+#### The MUX-NIC message bridge (the LLD's message-level MUX-NIC port)
+
+The implemented `intra_tile_mux` is FLIT-level and the implemented `nic` has a MESSAGE-level tile
+side; the WP's LLD gives the MUX-NIC interface the message shape (`tx_msg/tx_dst/tx_addr/tx_data`
+in, `rx_msg/rx_src/rx_addr/rx_data` out). The tile therefore carries the bridge that realises the
+LLD's port on top of the two accepted modules:
+
+- the mux's output is packet-atomic (its output lock holds one packet until it ends), so the first
+  flit of every packet is its header and the header's LEN field delimits the packet;
+- a header with `LEN == 1` is a one-flit control message: the bridge hands it to the NIC as is;
+- otherwise the bridge accumulates the 8 body flits into the 512-bit line
+  (`br_acc <= {flit[63:0], br_acc[ACC_W-1:64]}`, `ACC_W = 448`, the final line
+  `{flit[63:0], br_acc}`) - the same layout as the NIC's own reassembler and the directory's;
+- the bridge NEVER reads the HEAD bit of a body flit (the Q32 class of bug: a body flit carries
+  raw line data, so its bit 41 is data, not framing).
+
+The NIC's RX path is **not** used. The router's LOCAL output is delivered to the mux directly,
+because the mux is the tile's NoC-side demultiplexer: it holds one FIFO per (source, VC) and
+routes every packet by its header's DEST field (`home_decode`). The NIC's reassembled-message
+output carries no DEST field, so it cannot feed the mux without a change to the accepted step-4.1
+NIC - and the mux's NIC input lane already demultiplexes by DEST.
+
+The router's LOCAL output and the mux's ready would otherwise sit in one combinational loop (the
+mux's ready depends on the INCOMING header), so a one-deep link skid sits between them: the router
+pushes into `loc_valid/loc_flit`, the mux pops from it (`loc_pop = mux_nic_rsp_ready`). Verilator's
+`UNOPTFLAT` did not fire, which confirms the break.
+
+The NIC regenerates SRC = this tile's id. That is correct: every packet that crosses the NIC
+boundary was created by a module of THIS tile (the L1 or the directory), and a transit packet never
+enters the router's LOCAL port.
+
+#### The directed suite - `tb_rtl_evidence/directed_cpu_tile/`
+
+Four directed tests against the real module:
+
+1. **T1_local_hit** - a cold miss fills a local-home line, then the same address again is served
+   by the L1 itself: the core response comes back and NOT ONE flit appears on the mesh.
+2. **T2_local_miss** - a cold access to a line homed at THIS tile goes to the LOCAL directory (the
+   R1 ruling): the request never reaches the NIC, the fill comes from the memory channel, the L1
+   installs the line in E (the directory's fill DATA carries `excl = 1`, `dir_ctrl.sv:353`) and the
+   directory takes the line as the owned entry (`dir_valid = 1`, `dir_state = E`, `dir_owner = 0`).
+3. **T3_remote_miss** - a cold access to a line homed at a DIFFERENT tile leaves through the NIC
+   and the router on the EAST mesh port (the XY route for tile 0 (X=0,Y=0) -> tile 2 (X=1,Y=0) is
+   the X move): the header carries `DEST = 2`, `MSG = GETM`, `VC = REQ`, `LEN = 1`; the local
+   directory stays idle and the memory is not touched; the 9-flit DATA reply comes back on the same
+   port, reaches the L1 and the core; and the DATAFWD the home directory sends back is carried
+   through the bridge with the line's eight body flits in the right order.
+4. **T4_flags_and_credits** - after both kinds of traffic no `ovf_l1` / `ovf_dir` / `ovf_nic` /
+   `len_mismatch` / `rx_oflow` / `nic_len_mismatch` / `nic_vc_mismatch` flag is raised and every NIC
+   VC credit is back at 4.
+
+The testbench owns the memory (the `mem_tap` is simulation-only) and preloads a line through a
+write-only backdoor, so the data that comes back is a known pattern and not a zero line.
+
+##### RED (test first) - against a stub tile with the same port list and no behaviour
+
+The baseline stub is the state of the repository before this step (there was no `cpu_tile`):
+
+```
+$ cd tb_rtl_evidence/directed_cpu_tile && rm -rf sim_build && make CPU_TILE=/tmp/opencode/cpu_tile_stub_pre43.sv
+...
+     0.00ns INFO     cocotb.regression                  running test_cpu_tile.test_T1_local_hit (1/4)
+                                                            1. A local hit is served by the L1: no NoC traffic at all.
+  4060.00ns WARNING  cocotb.regression                  test_cpu_tile.test_T1_local_hit failed
+                                                        Traceback (most recent call last):
+                                                          File ".../tb_rtl_evidence/directed_cpu_tile/test_cpu_tile.py", line 272, in test_T1_local_hit
+                                                            await local_fill(dut, t, LINE_LOCAL, PATTERN)
+                                                          ...
+                                                            raise AssertionError("the core never got a response")
+                                                        AssertionError: the core never got a response
+  4060.00ns INFO     cocotb.regression                  running test_cpu_tile.test_T2_local_miss (2/4)
+  8120.00ns WARNING  cocotb.regression                  test_cpu_tile.test_T2_local_miss failed
+                                                        AssertionError: the core never got a response
+  8120.00ns INFO     cocotb.regression                  running test_cpu_tile.test_T3_remote_miss (3/4)
+ 12160.00ns WARNING  cocotb.regression                  test_cpu_tile.test_T3_remote_miss failed
+                                                        raise AssertionError(f"only {len(t.tx)} flits left the tile (want {count})")
+                                                        AssertionError: only 0 flits left the tile (want 1)
+ 12160.00ns INFO     cocotb.regression                  running test_cpu_tile.test_T4_flags_and_credits (4/4)
+ 16220.01ns WARNING  cocotb.regression                  test_cpu_tile.test_T4_flags_and_credits failed
+                                                        AssertionError: the core never got a response
+                                                        ** test_cpu_tile.test_T1_local_hit           FAIL        4060.00           0.02     174780.90  **
+                                                        ** test_cpu_tile.test_T2_local_miss          FAIL        4060.00           0.02     200314.48  **
+                                                        ** test_cpu_tile.test_T3_remote_miss         FAIL        4040.00           0.02     204032.75  **
+                                                        ** test_cpu_tile.test_T4_flags_and_credits   FAIL        4060.00           0.02     200887.32  **
+                                                        ** TESTS=4 PASS=0 FAIL=4 SKIP=0                         16220.01           0.09     183555.41  **
+$ echo $?
+2
+```
+
+Each test fails for the RIGHT reason: the core gets no response (the tile does not exist) and the
+mesh carries no flit.
+
+##### GREEN - against `rtl/tile/cpu_tile.sv`
+
+```
+$ cd tb_rtl_evidence/directed_cpu_tile && rm -rf sim_build && make
+     0.00ns INFO     cocotb.regression                  running test_cpu_tile.test_T1_local_hit (1/4)
+   490.00ns INFO     cocotb.regression                  running test_cpu_tile.test_T2_local_miss (2/4)
+   930.00ns INFO     cocotb.regression                  running test_cpu_tile.test_T3_remote_miss (3/4)
+  1720.01ns INFO     cocotb.regression                  running test_cpu_tile.test_T4_flags_and_credits (4/4)
+                                                        ** test_cpu_tile.test_T1_local_hit           PASS         490.00           0.02      20495.25  **
+                                                        ** test_cpu_tile.test_T2_local_miss          PASS         440.00           0.02      26012.36  **
+                                                        ** test_cpu_tile.test_T3_remote_miss         PASS         790.00           0.07      11110.63  **
+                                                        ** test_cpu_tile.test_T4_flags_and_credits   PASS        1090.00           0.06      17081.10  **
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.18      15894.53  **
+$ echo $?
+0
+```
+
+##### The mutation probes (5/5 caught)
+
+```
+$ python3 /tmp/opencode/cpu_tile_mutations.py
+MUT-A: CAUGHT  | ** TESTS=4 PASS=2 FAIL=2 SKIP=0                          9380.01           0.30      30933.27  ** | raise AssertionError(f"only {len(t.tx)} flits left the tile (want {count})")
+MUT-B: CAUGHT  | ** TESTS=4 PASS=2 FAIL=2 SKIP=0                          9380.01           0.33      28594.57  ** | raise AssertionError(f"only {len(t.tx)} flits left the tile (want {count})")
+MUT-C: CAUGHT  | ** TESTS=4 PASS=3 FAIL=1 SKIP=0                          2810.01           0.18      15909.24  ** | AssertionError: the body flit 0 is 0x7f6e5d4c3b2b3bd (want 0xfedcba9876541fdc): the bridge reordered the line
+MUT-D: CAUGHT  | ** TESTS=4 PASS=2 FAIL=2 SKIP=0                          9780.01           0.35      27904.39  ** | raise AssertionError("the core never got a response")
+MUT-E: CAUGHT  | ** TESTS=4 PASS=0 FAIL=4 SKIP=0                         16420.01           0.56      29463.61  ** | raise AssertionError("the core never got a response")
+$ echo $?
+0
+```
+
+| mutant | what it breaks | caught by |
+|---|---|---|
+| MUT-A | the bridge's LEN test inverted (a line packet is taken for a control message) | T1/T2 (the local fill never reaches the core) |
+| MUT-B | the bridge loses the header's DEST (every packet would go to tile 0) | T1/T2 |
+| MUT-C | the bridge assembles the line in the wrong order | T3 (the DATAFWD's body flit 0 is checked byte for byte) |
+| MUT-D | the link skid never drains (the router's LOCAL output is stuck) | T1/T2 (the core never gets a response) |
+| MUT-E | the L1's response port is not connected to the mux | all four |
+
+#### The tile's own lint and synthesis build
+
+The tile is a NEW module, so it is not in `lint/coding_rules.json`'s module list (the canonical
+25-rule set covers `l1_mesi_ctrl` and `dir_ctrl`; the mux, the bank and the adapter are covered by
+the standalone elaboration checks in `lint/check_rules.py`). The tile is checked with the SAME
+tools and the SAME flags. The canonical rule set itself is applied to the tile too - in memory,
+without touching the frozen module list (the gate count must stay 52/52 and 58/58):
+
+```
+$ python3 /tmp/opencode/lint_cpu_tile.py
+RESULT: PASS - 25/25 coding-rule checks passed (the cpu_tile, standalone)
+```
+
+```
+$ verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module cpu_tile rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv
+%Warning-UNUSEDSIGNAL: rtl/directory/dir_ctrl.sv:168:25: Bits of signal are not used: 'rx_data'[511:448]
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:118:25: Bits of signal are not used: 'rx_data'[511:448]
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:122:9: Signal is not used: 'rx_we'
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:218:23: Signal is not used: 'ca_dirty'
+%Warning-UNUSEDSIGNAL: rtl/l1/l1_mesi_ctrl.sv:243:23: Signal is not used: 'rx_dirty'
+%Warning-UNUSEDSIGNAL: rtl/nic/nic.sv:77:67: Bits of function variable are not used: 'f'[63:48,43:0]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:209:32: Bits of function variable are not used: 'f'[55:0]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:212:27: Bits of function variable are not used: 'dest'[7:2]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:279:22: Bits of signal are not used: 'best'[31:2]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:342:18: Bits of signal are not used: 'best'[31:3]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:371:15: Bits of signal are not used: 'best'[31:2]
+$ echo $?
+0
+```
+
+All 11 warnings are `UNUSEDSIGNAL` (on the allow-list of the canonical rule CR02) and **none** is
+in `rtl/tile/cpu_tile.sv` - they are all in the pre-existing dependencies. No `WIDTHEXPAND` and no
+`WIDTHTRUNC` (those are NOT on the allow-list).
+
+```
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/cpu_tile_syn.vvp rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/tile/home_decode.sv rtl/tile/intra_tile_mux.sv rtl/directory/dir_ctrl.sv rtl/l2/l2_bank.sv rtl/l2/l2_ctrl.sv rtl/l2/l2_mem_adapter.sv rtl/nic/nic.sv rtl/router/router.sv rtl/tile/cpu_tile.sv
+$ echo $?
+0
+```
+
+#### The step-4.3 acceptance - the full regression (24 suites)
+
+```
+$ /tmp/opencode/regress_43.sh
+===== l1_array (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05      99831.06  **
+===== dir_array (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                            9828.00           0.10      96115.20  **
+===== dir_evict (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                             20797.00           0.25      83369.59  **
+===== intra_tile_mux (11) =====
+                                                        ** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      88551.74  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                              131.00           0.00      39094.03  **
+===== l1_tile_mux joint (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                 1250.00           0.02      54336.61  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.02     115588.21  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      97144.55  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      96178.03  **
+===== dfw_dup (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.01     105849.42  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1610.00           0.01     121515.51  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.04      65827.63  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      95024.07  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1110.00           0.02      60320.95  **
+===== nic (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01     100379.29  **
+===== router (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.32      10451.08  **
+===== cpu_tile (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.20      14116.13  **
+===== tb/directed bank (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      81236.11  **
+===== tb/directed joint_direct (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      71147.85  **
+===== tb/directed joint_mem (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                              2380.01           0.03      83979.05  **
+===== smoke test_clocked (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      17956.03  **
+===== smoke test_smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 1.00           0.00        721.78  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.03      71995.37  **
+---- (exit 2; the failures above are shown in the suite log)
+                                                        AssertionError: NEG1: FWD_GETS present - skip-fault not present
+                                                        AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                                5810.02           0.08      73552.05  **
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+(The `f1_forward` suite's two FAILs are its two EXPECTED negative controls - the suite exits 2 by
+design, and the mutation script expects 20/20.)
+
+#### The known limits of this step (not fixed here)
+
+- **The mesh does not exist yet** - `rtl/mesh/mesh_top.sv` (step 5.1) is what instantiates four
+  tiles and ties off the corner ports. Until then the tile's mesh ports are driven by the bench.
+- **The bridge carries ONE message at a time** - the NIC accepts one message and the bridge holds
+  the next packet's body until the NIC's `in_ready`. The mux's own per-(source, VC) FIFOs absorb
+  the burst behind it; this is a throughput limit, not a correctness one.
+- **The router's LOCAL output link drains ONE VC at a time** (packet-atomic), because the NIC's
+  reassembler is single-message. Inherited from the accepted step-4.1 NIC.
+- **The owner-GETS path leaves a stale UNBLOCK in the directory mailbox** (the DIR_E case does not
+  pop it), which wedges the directory FSM. Pre-existing in the frozen `dir_ctrl.sv`, NOT introduced
+  by 4.3, and not fixable here (`rtl/directory/dir_ctrl.sv` is byte-frozen by `rtl/FROZEN.md5`).
+  The directed suite therefore stays off that path: one local miss per line.
+- **The L1 has no ready on its NoC request** - the mux's deep per-VC queue absorbs the burst and
+  the mux's sticky `ovf_l1` flag is the evidence. Pre-existing in the frozen `l1_mesi_ctrl.sv`.
+
+Step 3.1 accepted by supervisor 2026-12-04.
+
+Holding for supervisor release of step 4.3.
