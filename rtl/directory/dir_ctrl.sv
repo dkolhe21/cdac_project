@@ -1,8 +1,13 @@
 // dir_ctrl.sv — Directory controller (WP Appendix B; §3.3 rules 1,3,4,7,9; §3.7 DTR)
-// Scaffold scope: ONE directory entry (one line) + messages serialised through a
-// depth-4 mailbox. Per-line entries land with §16.3. DIR_EVICT (step 2.1) is
-// driven by the single-entry fill displacing the resident line; the bank->tap
-// store is deferred to step 2.2.
+// Step 3.2: the directory is a 32-entry array. Every entry is one packed 32-bit
+// word (WP §3.2 physical layout: Valid | Sharers | Owner | State, MSB->LSB of the
+// used bits) plus the resident line address as its tag. The FSM stays a single
+// transient: one entry is "active" (the shadow registers) at a time and the array
+// holds the other entries. A request for a line that lives in another slot loads
+// that slot (one load cycle) and is then served from it; a request for a line
+// that is not tracked allocates a free slot, and only when all 32 slots are
+// occupied does the directory recall the LRU victim (the step 2.1 DIR_EVICT
+// machinery) before filling the new line.
 `ifndef DIR_CTRL_SV
 `define DIR_CTRL_SV
 
@@ -46,7 +51,13 @@ module dir_ctrl import tile_pkg::*; #(
     output logic        rx_oflow_o,
     output logic        tx_oflow_o,
     output logic        dtr_busy,
-    output logic        valid_o
+    output logic        valid_o,
+    // ── step 3.2: the directory-array probe (white-box read port) ──────────
+    // dir_probe_idx selects one of the 32 entries; dir_probe_word is its packed
+    // 32-bit word (WP §3.2) and dir_probe_tag the resident line address.
+    input  logic [4:0]  dir_probe_idx,
+    output logic [31:0] dir_probe_word,
+    output logic [31:0] dir_probe_tag
 );
 
   // ── directory entry (§3.2: one entry for the scaffold) ────────────────────
@@ -61,6 +72,34 @@ module dir_ctrl import tile_pkg::*; #(
   logic [TILE_COUNT-1:0] inv_mask;  // INVs not yet transmitted (INV_WAIT)
   logic data_sent;            // DATA to requester already pushed
   logic serving;              // stable-state bank read serve in progress
+
+  // ── directory array (step 3.2: 32 entries x packed 32-bit word, WP §3.2) ──
+  // The packed word (MSB->LSB of the used bits): Valid, Sharers, Owner, State.
+  //   2x2 (10 used): [31:10] pad, [9] V, [8:5] Sharers, [4:3] Owner, [2:0] State
+  //   4x4 (24 used): [31:24] pad, [23] V, [22:7] Sharers, [6:3] Owner, [2:0] State
+  localparam int DIR_ENTRIES   = 32;
+  localparam int DIR_VALID_BIT = 3 + TILE_ID_W + TILE_COUNT;
+  logic [31:0] ent_word [DIR_ENTRIES];  // the packed directory word
+  logic [31:0] ent_tag  [DIR_ENTRIES];  // the resident line address (the tag)
+  logic        ent_busy [DIR_ENTRIES];  // the slot is allocated (independent of Valid)
+  logic        ent_dirty[DIR_ENTRIES];  // the bank dirty shadow (not in the word)
+  logic [4:0]  ent_age  [DIR_ENTRIES];  // the LRU age: 0 = MRU, 31 = LRU
+  logic [4:0]  cur_idx;                 // the active entry's slot
+  logic [4:0]  cur_idx_d;
+
+  // the slot hand-off: the active entry is switched to another slot with one
+  // load cycle (the FSM idles while the slot is loaded).
+  logic        sw_load;      // a slot load is pending
+  logic        sw_load_d;
+  logic [ADDR_W-1:0] sw_addr;   // the address the loaded slot belongs to
+  logic [ADDR_W-1:0] sw_addr_d;
+  logic [4:0]  sw_idx;        // the slot to load
+  logic [4:0]  sw_idx_d;
+  logic        sw_found;      // the slot already holds the line
+  logic        sw_found_d;
+
+  logic        touch;         // an entry was accessed (the LRU age update)
+  logic [4:0]  touch_idx;
 
   // ── DIR_EVICT scaffold (step 2.1) ─────────────────────────────────────────
   evict_sub_t evict_sub, evict_sub_d;
@@ -182,6 +221,54 @@ module dir_ctrl import tile_pkg::*; #(
     return '0;
   endfunction
 
+  // ── the packed directory word (WP §3.2) ────────────────────────────────────
+  function automatic logic [31:0] pack_entry(
+      input dir_state_t st, input logic [TILE_ID_W-1:0] ow,
+      input logic [TILE_COUNT-1:0] sh, input logic v);
+    pack_entry = '0;
+    pack_entry[2:0]                          = st;
+    pack_entry[3 +: TILE_ID_W]               = ow;
+    pack_entry[3+TILE_ID_W +: TILE_COUNT]    = sh;
+    pack_entry[DIR_VALID_BIT]                = v;
+  endfunction
+
+  // ── the array searches (fully associative, 32 entries) ─────────────────────
+  logic        lookup_hit;    // the head's line is tracked in the array
+  logic [4:0]  lookup_idx;
+  logic        free_hit;      // a free slot exists
+  logic [4:0]  free_idx;
+  logic        lru_hit;       // the LRU victim (the oldest age)
+  logic [4:0]  lru_idx;
+
+  always_comb begin
+    lookup_hit = 1'b0;
+    lookup_idx = 5'd0;
+    free_hit   = 1'b0;
+    free_idx   = 5'd0;
+    lru_hit    = 1'b0;
+    lru_idx    = 5'd0;
+    for (int i = 0; i < DIR_ENTRIES; i++) begin
+      if (!lookup_hit && ent_busy[i] && ent_tag[i] == h_addr) begin
+        lookup_hit = 1'b1;
+        lookup_idx = i[4:0];
+      end
+      if (!free_hit && !ent_busy[i]) begin
+        free_hit = 1'b1;
+        free_idx = i[4:0];
+      end
+      if (ent_busy[i] && (!lru_hit || ent_age[i] > ent_age[lru_idx])) begin
+        lru_hit = 1'b1;
+        lru_idx = i[4:0];
+      end
+    end
+  end
+
+  // a line-scoped message names the line it acts on
+  function automatic logic line_scoped(input logic [3:0] m);
+    line_scoped = (m == MSG_GETS) || (m == MSG_GETM) ||
+                  (m == MSG_PUTS) || (m == MSG_PUTM);
+  endfunction
+
   // ── FSM + issue + bank control (comb) ─────────────────────────────────────
   dir_state_t state_d;
   logic [ADDR_W-1:0] dline_d;
@@ -217,6 +304,14 @@ module dir_ctrl import tile_pkg::*; #(
     dfw_guard_addr_d     = dfw_guard_addr;
     dfw_guard_src_mask_d = dfw_guard_src_mask;
     dfw_dup              = 1'b0;
+    // the array hand-off (step 3.2)
+    sw_load_d  = sw_load;
+    sw_addr_d  = sw_addr;
+    sw_idx_d   = sw_idx;
+    sw_found_d = sw_found;
+    cur_idx_d  = cur_idx;
+    touch      = 1'b0;
+    touch_idx  = cur_idx;
 
     iss0_msg = MSG_RSVD0; iss0_dst = '0; iss0_addr = '0;
     iss0_data = '0; iss0_we = 1'b0; iss0_excl = 1'b0;
@@ -496,38 +591,59 @@ module dir_ctrl import tile_pkg::*; #(
       endcase
     end
     // ---- stable states ----
-    else if (!rxq_empty) begin
-      if (valid && (h_msg == MSG_GETS || h_msg == MSG_GETM) && h_addr != dline) begin
-        // a fill displaces the single resident line: evict it before filling
-        pop          = 1'b1;
-        v_addr_d     = dline;
-        v_owner_d    = owner;
-        v_sharers_d  = sharers;
-        v_dirty_d    = line_dirty;
-        v_inv_sent_d = 1'b0;
-        inv_mask_d   = '0;
-        dline_d      = h_addr;
-        req_tile_d   = h_src;
-        if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
-        else                   pending_op_d = POP_GETS;
-        phase_d      = 2'd0;
-        data_sent_d  = 1'b0;
-        state_d      = DIR_EVICT;
-        if (state == DIR_E || state == DIR_M) begin
-          evict_sub_d = EVICT_RECALL_OWNER;
-        end else if (state == DIR_S && sharers != '0) begin
-          evict_sub_d = EVICT_INV_SHARERS;
-          inv_mask_d  = sharers;
-        end else if (line_dirty) begin
-          evict_sub_d = EVICT_WRITE_BACK;
+    else if (!rxq_empty && !sw_load) begin
+      if (line_scoped(h_msg) && h_addr != dline) begin
+        if (!lookup_hit && !free_hit) begin
+          // ── the array is full: recall the LRU victim, then fill the new line ──
+          // The victim is the oldest entry (the largest age). Its metadata comes
+          // from the array; the victim's slot is the one the new line reuses.
+          pop          = 1'b1;
+          v_addr_d     = ent_tag[lru_idx];
+          v_owner_d    = ent_word[lru_idx][3 +: TILE_ID_W];
+          v_sharers_d  = ent_word[lru_idx][3+TILE_ID_W +: TILE_COUNT];
+          v_dirty_d    = ent_dirty[lru_idx];
+          v_inv_sent_d = 1'b0;
+          inv_mask_d   = '0;
+          owner_d      = ent_word[lru_idx][3 +: TILE_ID_W];
+          sharers_d    = ent_word[lru_idx][3+TILE_ID_W +: TILE_COUNT];
+          valid_d      = ent_word[lru_idx][DIR_VALID_BIT];
+          line_dirty_d = ent_dirty[lru_idx];
+          dline_d      = h_addr;
+          req_tile_d   = h_src;
+          if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
+          else                   pending_op_d = POP_GETS;
+          phase_d      = 2'd0;
+          data_sent_d  = 1'b0;
+          state_d      = DIR_EVICT;
+          cur_idx_d    = lru_idx;
+          touch        = 1'b1;
+          touch_idx    = lru_idx;
+          if (ent_word[lru_idx][2:0] == DIR_E || ent_word[lru_idx][2:0] == DIR_M) begin
+            evict_sub_d = EVICT_RECALL_OWNER;
+          end else if (ent_word[lru_idx][2:0] == DIR_S &&
+                       ent_word[lru_idx][3+TILE_ID_W +: TILE_COUNT] != '0) begin
+            evict_sub_d = EVICT_INV_SHARERS;
+            inv_mask_d  = ent_word[lru_idx][3+TILE_ID_W +: TILE_COUNT];
+          end else if (ent_dirty[lru_idx]) begin
+            evict_sub_d = EVICT_WRITE_BACK;
+          end else begin
+            evict_sub_d = EVICT_NONE;
+          end
         end else begin
-          evict_sub_d = EVICT_NONE;
+          // ── the line lives in another slot (or a free slot is available) ──
+          // Switch the active entry: one load cycle, then the request is served
+          // from the loaded slot.
+          sw_load_d  = 1'b1;
+          sw_addr_d  = h_addr;
+          sw_idx_d   = lookup_hit ? lookup_idx : free_idx;
+          sw_found_d = lookup_hit;
         end
       end else begin
         case (state)
         DIR_I: begin
           pop = 1'b1;
           if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
+            touch        = 1'b1;
             dline_d      = h_addr;
             req_tile_d   = h_src;
             if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
@@ -554,6 +670,7 @@ module dir_ctrl import tile_pkg::*; #(
         DIR_S: begin
           pop = 1'b1;
           if (h_msg == MSG_GETS) begin
+            touch        = 1'b1;
             req_tile_d   = h_src;
             pending_op_d = POP_GETS;
             serving_d    = 1'b1;
@@ -577,6 +694,7 @@ module dir_ctrl import tile_pkg::*; #(
         DIR_E: begin
           if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
             pop = 1'b1;
+            touch = 1'b1;
             if (h_src == owner) begin
               req_tile_d   = h_src;
               if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
@@ -632,6 +750,7 @@ module dir_ctrl import tile_pkg::*; #(
         DIR_M: begin
           if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
             pop = 1'b1;
+            touch = 1'b1;
             if (h_src == owner) begin
               // not specified where the data comes from; bank is stale in DIR_M.
               // Unreachable in practice (an owner never GETS its own line).
@@ -728,6 +847,18 @@ module dir_ctrl import tile_pkg::*; #(
       dfw_guard_valid    <= 1'b0;
       dfw_guard_addr     <= '0;
       dfw_guard_src_mask <= '0;
+      cur_idx   <= 5'd0;
+      sw_load   <= 1'b0;
+      sw_addr   <= '0;
+      sw_idx    <= 5'd0;
+      sw_found  <= 1'b0;
+      for (int i = 0; i < DIR_ENTRIES; i++) begin
+        ent_word[i]  <= 32'd0;
+        ent_tag[i]   <= 32'd0;
+        ent_busy[i]  <= 1'b0;
+        ent_dirty[i] <= 1'b0;
+        ent_age[i]   <= 5'd0;
+      end
     end else begin
       // ---- FSM ----
       state      <= state_d;
@@ -748,6 +879,52 @@ module dir_ctrl import tile_pkg::*; #(
       v_dirty    <= v_dirty_d;
       v_inv_sent <= v_inv_sent_d;
       line_dirty <= line_dirty_d;
+      cur_idx    <= cur_idx_d;
+      sw_load    <= sw_load_d;
+      sw_addr    <= sw_addr_d;
+      sw_idx     <= sw_idx_d;
+      sw_found   <= sw_found_d;
+
+      // ---- the directory array (step 3.2) ----
+      // The shadow registers ARE the active entry: write them back into the
+      // array every cycle (the packed word, the tag and the dirty shadow).
+      // The write goes to cur_idx_d (the NEXT slot): when the FSM switches to
+      // another slot (the eviction hand-off) the new entry's metadata lands in
+      // the new slot and the old slot keeps the metadata it already had.
+      ent_word[cur_idx_d]  <= pack_entry(state_d, owner_d, sharers_d, valid_d);
+      ent_tag[cur_idx_d]   <= dline_d;
+      ent_dirty[cur_idx_d] <= line_dirty_d;
+      if (valid_d) ent_busy[cur_idx_d] <= 1'b1;
+
+      // The slot hand-off: load the target slot into the shadow (one cycle).
+      if (sw_load) begin
+        sw_load    <= 1'b0;
+        dline      <= sw_found ? ent_tag[sw_idx] : sw_addr;
+        if (sw_found) state <= dir_state_t'(ent_word[sw_idx][2:0]);
+        else          state <= DIR_I;
+        owner      <= sw_found ? ent_word[sw_idx][3 +: TILE_ID_W] : '0;
+        sharers    <= sw_found ? ent_word[sw_idx][3+TILE_ID_W +: TILE_COUNT] : '0;
+        valid      <= sw_found ? ent_word[sw_idx][DIR_VALID_BIT] : 1'b0;
+        line_dirty <= sw_found ? ent_dirty[sw_idx] : 1'b0;
+        cur_idx    <= sw_idx;
+        if (!sw_found) begin
+          ent_busy[sw_idx]  <= 1'b1;
+          ent_word[sw_idx]  <= 32'd0;
+          ent_tag[sw_idx]   <= sw_addr;
+          ent_dirty[sw_idx] <= 1'b0;
+          ent_age[sw_idx]   <= 5'd0;
+        end
+      end
+
+      // The LRU ages: the accessed entry becomes the most recently used, every
+      // other entry ages (saturating at 31).
+      if (touch) begin
+        for (int i = 0; i < DIR_ENTRIES; i++) begin
+          if (i[4:0] != touch_idx)
+            ent_age[i] <= (ent_age[i] == 5'd31) ? 5'd31 : (ent_age[i] + 5'd1);
+        end
+        ent_age[touch_idx] <= 5'd0;
+      end
       dfw_guard_valid    <= dfw_guard_valid_d;
       dfw_guard_addr     <= dfw_guard_addr_d;
       dfw_guard_src_mask <= dfw_guard_src_mask_d;
@@ -941,23 +1118,34 @@ module dir_ctrl import tile_pkg::*; #(
   assign valid_o      = valid;
   assign dtr_busy    = (state != DIR_I);
 
+  // ── the directory-array probe (step 3.2) ──────────────────────────────────
+  assign dir_probe_word = ent_word[dir_probe_idx];
+  assign dir_probe_tag  = ent_tag[dir_probe_idx];
+
   wire _unused_ok = &{1'b0, bank_rsp_rstrb, bank_rsp_rlast, h_we, h_excl, 1'b0};
 
 `ifndef SYNTHESIS
   // ── Assertion A_VALID_NONEVICT ────────────────────────────────────────────
   // B10: valid may only be cleared (1->0) on the DIR_EVICT eviction path.
   // Any other transition that clears valid is a bug.
+  // Step 3.2: the shadow is the ACTIVE entry, so a slot hand-off (the load
+  // cycle) legitimately changes which entry the shadow holds - the check is
+  // therefore scoped to the entry that does not change (cur_idx stable).
   // Assertion ID: A_VALID_NONEVICT
   logic valid_prev;
   dir_state_t state_prev;
+  logic [4:0] cur_idx_prev;
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       valid_prev <= 1'b0;
       state_prev <= DIR_I;
+      cur_idx_prev <= 5'd0;
     end else begin
       valid_prev <= valid;
       state_prev <= state;
-      if (valid_prev && !valid && state_prev != DIR_EVICT) begin
+      cur_idx_prev <= cur_idx;
+      if (valid_prev && !valid && state_prev != DIR_EVICT &&
+          cur_idx_prev == cur_idx) begin
         $error("[A_VALID_NONEVICT] valid cleared in state %0d (not DIR_EVICT) — B10 violation",
                int'(state_prev));
       end

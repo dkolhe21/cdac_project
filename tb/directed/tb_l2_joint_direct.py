@@ -467,9 +467,14 @@ async def test_J7_overflow_is_reported(dut):
     tx.start()
     _new_adapter(dut)
 
+    # One line, 32 truncated PUTMs: the directory issues one bank request per
+    # cycle (the line is already tracked, so no slot allocation is needed).
+    # Step 3.2 made a NEW line cost one extra cycle (the array slot load), so a
+    # burst over 32 DIFFERENT lines no longer outruns the adapter's drain and
+    # would no longer measure what J7 measures (the adapter's queue).
     n = 32
     for i in range(n):
-        await _send_truncated_putm(dut, 0x0000_4000 + (i << 8))
+        await _send_truncated_putm(dut, ADDR_B)
 
     ok = await _wait_adapter_idle(dut, timeout=400)
     assert ok, "the R3 adapter never went idle"

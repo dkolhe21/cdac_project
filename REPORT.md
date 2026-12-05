@@ -37,6 +37,9 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 28 | Step 3.1.2: the mux meters the directory lane per VC - `dir_ctrl.rx_vc_occ_o` (R-A) wired into `intra_tile_mux`; a lane's credit is released when that VC's mailbox is empty (the head message consumed); the coarse global-empty bit is gone; the two occupancy tests added to the joint bench; red-first T12 FAIL against the unwired mux | Done | `make -C tb_rtl_evidence/directed_intra_tile_mux` (red-first with the unwired mux, then green) ; `... MODULE=test_l1_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` | RED (unwired mux): `** TESTS=11 PASS=10 FAIL=1 SKIP=0                                          3351.01           0.06      52053.73  **` ; GREEN unit: `** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.06      55653.29  **` ; GREEN joint: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1190.00           0.04      33259.85  **` ; GREEN 4x4: `** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.01      14148.34  **` ; the T12 failure trace and the full block are in the Step 3.1 section below |
 | 29 | Step 3.1.3: the F5/Q30 invariant - every mux test now ends with `ovf_l1 == 0 && ovf_dir == 0 && ovf_nic == 0` (the 3 negative-control `ovf_l1` assertions of T7 are kept); the joint bench's flags are exposed instead of `_unused` | Done (the `len_mismatch == 0` half of the ruling is **not** satisfiable: the mux raises the flag on body flits - filed as Q32, no RTL change) | `make -C tb_rtl_evidence/directed_intra_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` ; `... MODULE=test_l1_tile_mux` | unit: `** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.06      55653.29  **` ; 4x4: `** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.01      14148.34  **` ; joint: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1190.00           0.04      33259.85  **` (the invariant is inside those suites) ; the full block is in the Step 3.1 section below |
 | 30 | Q31 filed (docs count drift 134/134 vs the gate's 137/137 - not touched this round) ; Q32 filed (the mux's `len_mismatch` false positive on body flits) ; the hourly `ram_history.md` entry ; the final full regression + lint + FROZEN + gate | Done | `python3 scripts/verify_patch_set.py` ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `free -m` | GATE: `RESULT: PASS - 137/137 checks passed` ; LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: `rtl/pkg/tile_pkg.sv: OK` / `rtl/l1/l1_mesi_ctrl.sv: OK` / `rtl/directory/dir_ctrl.sv: OK` ; RAM: `2026-12-03 23:43:13 | step 3.1 round: 3.1.1 L1 array (red-first 4/4 FAIL -> 4/4 PASS), 3.1.2 per-VC credit release (red-first T12 FAIL -> 11/11 PASS), 3.1.3 ovf_* == 0 invariant | Mem total=15772 used=7777 free=3135 shared=938 buff/cache=6131 available=7995 | Swap total=7887 used=0 free=7887` ; every suite's `TESTS=` line is in the Step 3.1 section below |
+| 31 | Step 3.2: the directory becomes a **32-entry array** in `rtl/directory/dir_ctrl.sv` - one entry = one packed 32-bit word (WP §3.2 layout: `Valid \| Sharers \| Owner \| State`, 2x2: V[9] / Sharers[8:5] / Owner[4:3] / State[2:0]) + the resident line address as the tag; the FSM stays a single transient (the shadow registers ARE the active entry), a request for a line in another slot does a 1-cycle slot load, an untracked line takes a free slot, and only a FULL array recalls the LRU victim (per-entry saturating age counters, 0 = MRU / 31 = LRU); new suite `tb_rtl_evidence/directed_dir_array/` (T1 the packed word, T2 32 independent entries, T3 the LRU victim, T4 the I->E->S->M->I walk), red-first 4/4 FAIL against the pre-3.2 `dir_ctrl`, then 4/4 PASS | Done | `make -C tb_rtl_evidence/directed_dir_array` (red-first with `DIR_CTRL=/tmp/opencode/dir_ctrl_pre32.sv PROBE=0`, then green) ; `iverilog -g2012 -DSYNTHESIS -Wall` ; `md5sum -c rtl/FROZEN.md5` | RED: `** TESTS=4 PASS=0 FAIL=4 SKIP=0                           39558.00           0.63      62662.97  **` ; GREEN: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                            9828.00           0.09     105432.07  **` ; FROZEN: `rtl/directory/dir_ctrl.sv: OK` ; the four failure traces and the full block are in the Step 3.2 section below |
+| 32 | The 3.2 consequences in the other suites: `directed_dir_evict/` rewritten for the array-full trigger (the eviction no longer displaces the single resident line; the victim is the LRU entry) - red-first 5/5 FAIL against the pre-3.2 `dir_ctrl`, then 5/5 PASS ; `directed_l1_array/` gained T5 (multi-resident L1 lines with the REAL directory - the pre-3.2 directory invalidated the L1's other lines) - red-first FAIL, then 5/5 PASS ; `tb/directed` J7's burst now targets ONE line (a NEW line costs one extra cycle in the array, so a burst over 32 different lines no longer outruns the adapter's drain and would no longer measure the adapter) | Done | `make -C tb_rtl_evidence/directed_dir_evict` ; `make -C tb_rtl_evidence/directed_l1_array` ; `make -C tb/directed MODULE=tb_l2_joint_direct` | dir_evict RED: `** TESTS=5 PASS=0 FAIL=5 SKIP=0                              1130.00           0.02      52278.02  **` ; dir_evict GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0                             20797.00           0.25      81770.46  **` ; l1_array RED: `** TESTS=5 PASS=4 FAIL=1 SKIP=0                                            4760.01           0.04     107139.05  **` ; l1_array GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05      96732.09  **` ; joint_direct: `** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      74509.34  **` ; the full blocks are in the Step 3.2 section below |
+| 33 | The step-3.2 acceptance: the full regression (22 suites) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build + the hourly RAM entry | Done | `/tmp/opencode/regress_32.sh` (the 22 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/dir_syn32.vvp rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; SYNTH: `exit=0` ; every suite's `TESTS=` line is in the Step 3.2 section below |
 
 
 ## G1-explorer block (verbatim)
@@ -7016,4 +7019,264 @@ rtl/directory/dir_ctrl.sv: OK
   never show more than one resident directory line; the multi-line L1 tests therefore drive
   the directory from the test bench (`noc_mode = 1` in `tb_l1_array.sv`).
 
-Holding for supervisor release of step 3.1 acceptance.
+### Step 3.2 - the directory array: 32 entries x one packed 32-bit word
+
+One commit on `rtl-build` (nothing pushed; `origin/main` is still `ca52bd3`):
+
+| commit | what |
+|---|---|
+| (this commit) | `step 3.2: directory array 32 x packed 32-bit word (WP §3.8); multi-line L1 verification unblocked` - the RTL, the `rtl/FROZEN.md5` bump, the new suite `directed_dir_array/`, the rewritten `directed_dir_evict/`, the `directed_l1_array` T5 and the J7 burst adjustment |
+
+#### The design (what the array is)
+
+**One entry = one packed 32-bit word + a tag.** The word follows the WP §3.2 physical layout,
+MSB->LSB of the used bits: `Valid | Sharers | Owner | State`. For the 2x2 build
+(`TILE_ID_W = 2`, `TILE_COUNT = 4`): V[9], Sharers[8:5], Owner[4:3], State[2:0], bits [31:10]
+are padding. For the 4x4 build (`TILE_ID_W = 4`, `TILE_COUNT = 16`): V[23], Sharers[22:7],
+Owner[6:3], State[2:0]. The resident line address is the entry's **tag** (it is not part of the
+32-bit word). The bank dirty bit is NOT in the word: it stays a per-entry shadow
+(`ent_dirty[]`), as before.
+
+**The FSM stays a single transient.** The shadow registers (`state`, `owner`, `sharers`,
+`valid`, `dline`, `line_dirty`) ARE the active entry; the array holds the other 31. Every
+cycle the shadow's next values are written back into the active slot (`ent_word[cur_idx_d]`),
+so the array always mirrors the active entry. That keeps the old single-driver structure, and
+the shadow registers keep their names (`state`, `owner`, `sharers`, `valid`, `dline`): the
+shadow model in `tb/ref_model/shadow_l1_dir.py` and `tb_self_test/l1_dir/tb_common.py` read
+`dut.dir_0.owner` / `dut.dir_0.sharers` / `dut.dir_state` and are unaffected.
+
+**Three request paths.** A request whose line is not the active one takes one of them:
+- the line is TRACKED in another slot -> a 1-cycle **slot load** (`sw_load` / `sw_addr` /
+  `sw_idx` / `sw_found`): the slot's word, tag and dirty shadow are loaded into the shadow and
+  the request is served from there. The message is NOT popped during the load cycle, so the
+  normal state machine serves it with no special case.
+- the line is UNTRACKED and a slot is FREE -> the same 1-cycle load allocates the free slot
+  (the lowest free index) and the fill proceeds in the normal way.
+- the line is UNTRACKED and the array is FULL -> the **LRU victim** is recalled: the victim
+  slot's metadata is loaded into the eviction registers (`v_addr` / `v_owner` / `v_sharers` /
+  `v_dirty`) and the step-2.1 `DIR_EVICT` machinery resolves it (`EVICT_NONE`,
+  `EVICT_INV_SHARERS`, `EVICT_RECALL_OWNER`, `EVICT_WRITE_BACK`); the victim slot is then
+  reused for the new line.
+
+**The LRU.** Per-entry saturating age counters (`ent_age[32][4:0]`, 0 = MRU, 31 = LRU). An
+access (a GETS/GETM accepted in I/S/E/M) resets the touched entry to 0 and ages every other
+entry by 1 (saturating at 31). The victim is the entry with the largest age (the lowest index
+wins a tie).
+
+**The new ports.** Three, all white-box: `dir_probe_idx` (5 b), `dir_probe_word` (32 b) and
+`dir_probe_tag` (32 b). They are the read port of the array and exist so a test can see the
+entries; the `directed_dir_array` and `directed_dir_evict` benches drive them.
+
+#### The behavioural change (it is a change)
+
+**The eviction trigger moved.** Before this step the directory held ONE line and every
+different-address GETS displaced it (`DIR_EVICT`). Now the directory evicts only when all 32
+slots are occupied, and the victim is the LRU entry, not the only entry. Three committed
+suites measured the old trigger and had to be re-based (all three changes are in this commit,
+and each one is red-first against the pre-3.2 `dir_ctrl`):
+
+| suite | what changed | why |
+|---|---|---|
+| `tb_rtl_evidence/directed_dir_evict/` | rewritten for the array-full trigger: the five tests fill the array (32 entries) first, then the 33rd fill evicts the LRU entry (`EVICT_NONE` / `EVICT_WRITE_BACK` / `EVICT_RECALL_OWNER`); T4 now checks that a GETS for a TRACKED line never evicts | the old tests drove a different-address GETS on a one-entry directory |
+| `tb_rtl_evidence/directed_l1_array/` | new T5: two L1 lines are resident at the same time **with the real directory** (`noc_mode = 0`) | the pre-3.2 directory invalidated the L1's other lines, so the multi-line case was untestable through it (that was the open item in the step-3.1 report) |
+| `tb/directed/tb_l2_joint_direct.py` | J7's burst targets ONE line (32 truncated PUTMs to the same line) | J7 measures the R3 **adapter's** overflow flag; a NEW line costs one extra cycle in the array (the slot load), so a burst over 32 different lines no longer outruns the adapter's drain and no longer measures the adapter |
+
+#### Red-first: the new suite against the pre-3.2 directory
+
+`make DIR_CTRL=/tmp/opencode/dir_ctrl_pre32.sv PROBE=0` (the pre-3.2 `dir_ctrl` has neither the
+array nor the probe ports, so the bench compiles the probe-less variant and the probe reads
+zeros - the failures below are the array's absence, not a crash):
+
+```
+$ cd tb_rtl_evidence/directed_dir_array
+$ make DIR_CTRL=/tmp/opencode/dir_ctrl_pre32.sv PROBE=0
+                                                        AssertionError: T1: no directory entry holds line 0x40
+                                                        AssertionError: T2: 0 valid entries, expected 32
+                                                        AssertionError: T3: the 32 entries must all be valid before the eviction
+                                                        AssertionError: T4: the fill did not allocate an entry
+                                                        ** test_dir_array.test_T1_packed_round_trip    FAIL       16452.00           0.29      56979.54  **
+                                                        ** test_dir_array.test_T2_thirty_two_entries   FAIL        3502.00           0.02     161419.56  **
+                                                        ** test_dir_array.test_T3_lru_eviction         FAIL        3502.00           0.02     155198.72  **
+                                                        ** test_dir_array.test_T4_state_walk           FAIL       16102.00           0.29      54759.59  **
+                                                        ** TESTS=4 PASS=0 FAIL=4 SKIP=0                           39558.00           0.63      62662.97  **
+```
+
+**Green (the same suite against the new RTL):**
+
+```
+$ cd tb_rtl_evidence/directed_dir_array
+$ make
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                            9828.00           0.10     100020.34  **
+```
+
+#### Red-first: the rewritten `directed_dir_evict` against the pre-3.2 directory
+
+```
+$ cd tb_rtl_evidence/directed_dir_evict
+$ make DIR_CTRL=/tmp/opencode/dir_ctrl_pre32.sv PROBE=0
+                                                        AssertionError: the directory entered DIR_EVICT before the array was full (the pre-3.2 directory has no array: it displaces its single resident entry on every different-address request)
+                                                        AssertionError: the directory entered DIR_EVICT before the array was full (the pre-3.2 directory has no array: it displaces its single resident entry on every different-address request)
+                                                        AssertionError: the directory entered DIR_EVICT before the array was full (the pre-3.2 directory has no array: it displaces its single resident entry on every different-address request)
+                                                        AssertionError: the directory entered DIR_EVICT before the array was full (the pre-3.2 directory has no array: it displaces its single resident entry on every different-address request)
+                                                        AssertionError: the directory entered DIR_EVICT before the array was full (the pre-3.2 directory has no array: it displaces its single resident entry on every different-address request)
+                                                        ** TESTS=5 PASS=0 FAIL=5 SKIP=0                              1130.00           0.02      52278.02  **
+```
+
+**Green:**
+
+```
+$ cd tb_rtl_evidence/directed_dir_evict
+$ make
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                             20797.00           0.25      82448.32  **
+```
+
+#### Red-first: the new `directed_l1_array` T5 against the pre-3.2 directory
+
+The pre-3.2 directory invalidated the L1's first line when the second one was filled:
+
+```
+$ cd tb_rtl_evidence/directed_l1_array
+$ make DIR_CTRL=/tmp/opencode/dir_ctrl_pre32.sv
+                                                        AssertionError: the directory evicted a resident line: [{'msg': 6, 'src': 0, 'dst': 0, 'we': 0, 'excl': 0, 'addr': 64, 'length': 1, 'data': 0}]
+                                                        ** test_l1_array.test_multi_resident_with_the_real_directory   FAIL         460.00           0.01      105546.63  **
+                                                        ** TESTS=5 PASS=4 FAIL=1 SKIP=0                                            4760.01           0.04     107139.05  **
+```
+
+**Green (all five):**
+
+```
+$ cd tb_rtl_evidence/directed_l1_array
+$ make
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.06      85635.25  **
+```
+
+#### The full regression after step 3.2 (22 suites + lint + FROZEN + gate)
+
+`/tmp/opencode/regress_32.sh` runs every suite (`rm -rf sim_build` first - a stale binary
+produced a false 11/11 FAIL once already), then the lint, the frozen hashes and the gate:
+
+```
+===== l1_array (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.06      85635.25  **
+===== dir_array (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                            9828.00           0.10     100020.34  **
+===== dir_evict (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                             20797.00           0.25      82448.32  **
+===== intra_tile_mux (11) =====
+                                                        ** TESTS=11 PASS=11 FAIL=0 SKIP=0                                          3351.01           0.04      90377.43  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46931.22  **
+===== l1_tile_mux joint (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      56376.35  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.01     113967.94  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      98586.47  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      93551.76  **
+===== dfw_dup (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.01     105546.63  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1610.00           0.01     128178.76  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.04      74416.10  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      93764.13  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1110.00           0.02      64167.59  **
+===== nic (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      98049.54  **
+===== tb/directed bank (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      85099.81  **
+===== tb/directed joint_direct (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      74509.34  **
+===== tb/directed joint_mem (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                  2380.00           0.03      87873.75  **
+===== smoke test_clocked (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      35114.29  **
+===== smoke test_smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                  1.00           0.00        916.57  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.03      71243.84  **
+---- (exit 2; the failures above are shown in the suite log)
+                                                        AssertionError: NEG1: FWD_GETS present - skip-fault not present
+                                                        AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+                                                        ** test_f1_forward.test_f1_forward_negative_skip_fwd    FAIL         750.00           0.01      89532.94  **
+                                                        ** test_f1_forward.test_f1_forward_negative_dirty_bit   FAIL         620.00           0.01      90557.35  **
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5810.02           0.08      69847.37  **
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+(`f1_forward`'s two FAILs are the documented negative controls: they assert that an injected
+fault IS present, so they MUST fail against correct RTL. `nic (6)` is the step-4.1 NIC suite,
+already green in the worktree - it is listed for completeness and is committed with step 4.1,
+not with this commit.)
+
+#### The synthesis build (no new `$error`; nothing added to the file)
+
+```
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/dir_syn32.vvp rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv
+$ echo $?
+0
+$ grep -vc "sorry:" /tmp/opencode/dir_syn32.log
+0
+```
+
+(The only iverilog output is the pre-existing `sorry: constant selects` notices; there is no
+"not synthesizable" warning and no `$error`. The `$error` blocks of `A_DATAFWD_SINGLE` and
+`A_VALID_NONEVICT` stay inside their `ifndef SYNTHESIS` guards.)
+
+#### The frozen hash
+
+`rtl/FROZEN.md5` was bumped for `rtl/directory/dir_ctrl.sv` only (`ea511a8b...` ->
+`e8e17ab7997af4e3ec92b534d557a07d`), in the same commit as the RTL:
+
+```
+$ md5sum -c rtl/FROZEN.md5
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+```
+
+#### What is still open (not fixed this round)
+
+- **Q29's formal assume** - the `assume` about the duplicate DATAFWD is deferred to the
+  college machine; the RTL is the interim reject-with-error (R-B).
+- **Q31** - the count drift in `FINAL_whitepaper_v3.0.md` / `SLICE_16_1.md` (quotes 134/134 vs
+  the gate's 137/137). Owner: the docs agent. **Not touched**: the docs and white-paper files
+  carry another agent's uncommitted work.
+- **Q32** - the mux's `len_mismatch` false positive on body flits (the flag logic needs a
+  step that may change it). The fix belongs to step 4.1 (the head-only LEN check).
+- **The single-transient FSM** - the directory still serves one line at a time; a request for
+  another line costs a slot-load cycle. A line that is not tracked and has no free slot pays
+  the full eviction. This is a throughput limit, not a correctness one.
+- **F8 weaknesses 4-9** - the NIC credits (step 4.1), one round-robin pointer per lane, 432
+  flits of storage, no formal runs, the joint bench uses a bank stub, the 4x4 build is
+  simulation-only.
+- **The `dir_ctrl` array is not yet in the formal harness** - `tb_rtl_evidence/sby_k64/` and
+  `college_formal/` still bind the pre-3.2 port list (they compile the old `dir_ctrl.sv`
+  copy). The formal harness update is step 5.2 (no formal run in this round).
+
+Step 3.1 accepted by supervisor 2026-12-04.
+
+Holding for supervisor release of step 3.2.

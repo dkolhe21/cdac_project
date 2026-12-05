@@ -1,14 +1,22 @@
 `timescale 1ns/1ps
-// Directed testbench for step 2.1 (DIR_EVICT scaffold).
+// Directed testbench for the DIR_EVICT path (step 2.1 scaffold, step 3.2
+// array-full trigger).
 // Drives dir_ctrl only through the frozen NoC flit port and observes the
 // internal eviction state hierarchically (cocotb reads u_dir.evict_sub etc.).
+// The array itself is read through the white-box probe (step 3.2).
 //
-// T1 evict_none           clean resident line, different-address GETS
-// T2 evict_write_back     dirty resident line, different-address GETS
-// T3 evict_recall_owner   DIR_M owner recall, then WB/fill
-// T4 evict_no_false       same-address GETS must not enter DIR_EVICT
+// The generate block lets the same bench compile against a dir_ctrl WITHOUT
+// the step-3.2 probe ports (PROBE_PRESENT=0): that is the red-first baseline
+// (the pre-3.2 single-entry dir_ctrl).
+//
+// T1 evict_none           clean LRU entry, the 33rd fill -> EVICT_NONE
+// T2 evict_write_back     dirty LRU entry, the 33rd fill -> EVICT_WRITE_BACK
+// T3 evict_recall_owner   DIR_E owner LRU entry -> EVICT_RECALL_OWNER
+// T4 evict_no_false       a tracked-line GETS must not enter DIR_EVICT
 // T5 b10_guard            DIR_E owner PUTM keeps Valid=1, no eviction
-module tb_dir_evict import tile_pkg::*; (
+module tb_dir_evict import tile_pkg::*; #(
+    parameter bit PROBE_PRESENT = 1'b1
+) (
     input  logic clk,
     input  logic rst_n,
     input  logic                  noc_valid,
@@ -25,7 +33,10 @@ module tb_dir_evict import tile_pkg::*; (
     output logic                  bank_req_dirty_o,
     output logic [ADDR_W-1:0]     bank_req_addr_o,
     output logic [LINE_BITS-1:0]  bank_data_o,
-    output logic                  bank_dirty_o
+    output logic                  bank_dirty_o,
+    input  logic [4:0]            probe_idx,
+    output logic [31:0]           probe_word,
+    output logic [31:0]           probe_tag
 );
 
   pending_op_t dir_pending_op;
@@ -42,23 +53,49 @@ module tb_dir_evict import tile_pkg::*; (
   logic bank_rsp_valid;
   logic [LINE_BITS-1:0]   bank_rsp_rdata;
 
-  dir_ctrl u_dir (
-    .clk(clk), .rst_n(rst_n), .tile_id(2'd0),
-    .bank_req_valid(bank_req_valid), .bank_req_is_write(bank_req_is_write),
-    .bank_req_dirty(bank_req_dirty),
-    .bank_req_addr(bank_req_addr), .bank_req_wdata(bank_req_wdata),
-    .bank_req_wstrb(bank_req_wstrb), .bank_req_source(bank_req_source),
-    .bank_rsp_valid(bank_rsp_valid), .bank_rsp_rdata(bank_rsp_rdata),
-    .bank_rsp_rstrb('0), .bank_rsp_rlast(bank_rsp_valid),
-    .noc_req_valid(noc_valid), .noc_req_flit(noc_flit),
-    .noc_rsp_valid(noc_rsp_valid), .noc_rsp_flit(noc_rsp_flit),
-    .dir_state_o(dir_state_o), .owner_o(dir_owner_o),
-    .sharers_o(dir_sharers_o), .dline_o(dir_dline_o),
-    .pending_op_o(dir_pending_op), .req_tile_o(dir_req_tile),
-    .rxq_empty_o(dir_rxq_empty), .rx_msg_o(dir_rx_msg), .rx_src_o(dir_rx_src),
-    .rx_oflow_o(dir_rx_oflow), .tx_oflow_o(dir_tx_oflow), .dtr_busy(dir_dtr_busy),
-    .valid_o(dir_valid_o)
-  );
+  generate
+    if (PROBE_PRESENT) begin : g_dir
+      dir_ctrl u_dir (
+        .clk(clk), .rst_n(rst_n), .tile_id(2'd0),
+        .bank_req_valid(bank_req_valid), .bank_req_is_write(bank_req_is_write),
+        .bank_req_dirty(bank_req_dirty),
+        .bank_req_addr(bank_req_addr), .bank_req_wdata(bank_req_wdata),
+        .bank_req_wstrb(bank_req_wstrb), .bank_req_source(bank_req_source),
+        .bank_rsp_valid(bank_rsp_valid), .bank_rsp_rdata(bank_rsp_rdata),
+        .bank_rsp_rstrb('0), .bank_rsp_rlast(bank_rsp_valid),
+        .noc_req_valid(noc_valid), .noc_req_flit(noc_flit),
+        .noc_rsp_valid(noc_rsp_valid), .noc_rsp_flit(noc_rsp_flit),
+        .dir_state_o(dir_state_o), .owner_o(dir_owner_o),
+        .sharers_o(dir_sharers_o), .dline_o(dir_dline_o),
+        .pending_op_o(dir_pending_op), .req_tile_o(dir_req_tile),
+        .rxq_empty_o(dir_rxq_empty), .rx_msg_o(dir_rx_msg), .rx_src_o(dir_rx_src),
+        .rx_oflow_o(dir_rx_oflow), .tx_oflow_o(dir_tx_oflow), .dtr_busy(dir_dtr_busy),
+        .valid_o(dir_valid_o),
+        .dir_probe_idx(probe_idx), .dir_probe_word(probe_word),
+        .dir_probe_tag(probe_tag)
+      );
+    end else begin : g_dir_noprobe
+      dir_ctrl u_dir (
+        .clk(clk), .rst_n(rst_n), .tile_id(2'd0),
+        .bank_req_valid(bank_req_valid), .bank_req_is_write(bank_req_is_write),
+        .bank_req_dirty(bank_req_dirty),
+        .bank_req_addr(bank_req_addr), .bank_req_wdata(bank_req_wdata),
+        .bank_req_wstrb(bank_req_wstrb), .bank_req_source(bank_req_source),
+        .bank_rsp_valid(bank_rsp_valid), .bank_rsp_rdata(bank_rsp_rdata),
+        .bank_rsp_rstrb('0), .bank_rsp_rlast(bank_rsp_valid),
+        .noc_req_valid(noc_valid), .noc_req_flit(noc_flit),
+        .noc_rsp_valid(noc_rsp_valid), .noc_rsp_flit(noc_rsp_flit),
+        .dir_state_o(dir_state_o), .owner_o(dir_owner_o),
+        .sharers_o(dir_sharers_o), .dline_o(dir_dline_o),
+        .pending_op_o(dir_pending_op), .req_tile_o(dir_req_tile),
+        .rxq_empty_o(dir_rxq_empty), .rx_msg_o(dir_rx_msg), .rx_src_o(dir_rx_src),
+        .rx_oflow_o(dir_rx_oflow), .tx_oflow_o(dir_tx_oflow), .dtr_busy(dir_dtr_busy),
+        .valid_o(dir_valid_o)
+      );
+      assign probe_word = '0;
+      assign probe_tag  = '0;
+    end
+  endgenerate
 
   // ---- single-line bank model: registered read, sticky dirty -------------
   logic [LINE_BITS-1:0] bank_data;

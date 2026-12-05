@@ -12,11 +12,13 @@ Four directed tests against the real rtl/l1/l1_mesi_ctrl.sv:
      the tree encoding of rtl/l2/l2_bank.sv:82-116)
   4. tag alias: two addresses in the same set with different tags, both
      resident and accessible
+  5. multi-resident lines with the REAL directory (step 3.2 unblocks this:
+     the directory now tracks 32 lines instead of one)
 
 noc_mode = 0 wires the L1 to the real dir_ctrl and the bank model (the
 write-back path is end to end); noc_mode = 1 lets the test act as the
-directory, which the multi-line tests need because dir_ctrl holds one entry
-and would evict the L1's other lines (DIR_EVICT).
+directory, which the PLRU tests need because they drive the eviction
+sequence themselves.
 """
 import cocotb
 from cocotb.clock import Clock
@@ -35,6 +37,7 @@ HDR_LEN_LO = 32
 
 MSG_GETS, MSG_GETM, MSG_PUTS, MSG_PUTM = 0, 1, 2, 3
 MSG_DATA = 7
+MSG_INVACK = 6
 MSG_PUTACK = 11
 VC_RESP = 2
 
@@ -389,6 +392,42 @@ async def test_plru_victim_on_fifth_fill(dut):
     assert victims == [addrs[i] for i in expect], \
         f"the victim sequence {victims} does not match the tree encoding " \
         f"(expected the fills {expect})"
+
+
+@cocotb.test()
+async def test_multi_resident_with_the_real_directory(dut):
+    """5. multi-resident L1 lines with the REAL directory (noc_mode = 0).
+
+    Step 3.2 gave the directory 32 entries, so the L1 can hold several lines
+    at once without the directory evicting one of them (the pre-3.2 directory
+    held a single entry and invalidated the L1's other lines).
+    """
+    tap = Tap(dut)
+    await boot(dut, tap)
+    dut.noc_mode.value = 0        # the real dir_ctrl + the bank model
+    a, b = SET_BASE, OTHER_SET
+
+    # two cold fills in two different sets
+    await issue(dut, a, False)
+    assert await wait_until(dut, lambda: len(tap.rsp) >= 1), "no DATA response for A"
+    await issue(dut, b, False)
+    assert await wait_until(dut, lambda: len(tap.rsp) >= 2), "no DATA response for B"
+
+    # the directory kept both lines: no invalidation reached the L1
+    assert not tap.msgs(MSG_INVACK), \
+        f"the directory evicted a resident line: {tap.msgs(MSG_INVACK)}"
+
+    # both lines are resident and accessible: a re-read is a hit
+    n_gets = len(tap.msgs(MSG_GETS))
+    n_rsp = len(tap.rsp)
+    await issue(dut, a, False)
+    assert await wait_until(dut, lambda: len(tap.rsp) == n_rsp + 1), \
+        "the first line is not accessible"
+    await issue(dut, b, False)
+    assert await wait_until(dut, lambda: len(tap.rsp) == n_rsp + 2), \
+        "the second line is not accessible"
+    assert len(tap.msgs(MSG_GETS)) == n_gets, \
+        f"a resident line missed again: {tap.msgs(MSG_GETS)[n_gets:]}"
 
 
 @cocotb.test()
