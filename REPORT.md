@@ -43,6 +43,8 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 34 | Step 4.1: the RTL NIC `rtl/nic/nic.sv` - packetisation (a GETS is ONE flit, a cache-line PUTM is NINE: header + 8 pure-payload body flits), LEN from `msg_to_len()`, the VC index is the message CLASS (REQ/FWD/RESP/INV = 0/1/2/3), per-VC 4-bit credit counters (decrement on a transmission, saturating increment on a credit-return pulse, a flit leaves only with a credit), 4-flit TX/RX FIFOs per VC, RX reassembly with the sticky `len_mismatch_o` / `vc_mismatch_o` flags; new suite `tb_rtl_evidence/directed_nic/` (6 tests), red-first 6/6 FAIL against a stub NIC, then 6/6 PASS; 5 mutants injected - all 5 caught | Done | `make -C tb_rtl_evidence/directed_nic NIC=/tmp/opencode/nic_stub_pre41.sv` (red-first) ; `make -C tb_rtl_evidence/directed_nic` (green) ; `python3 /tmp/opencode/nic_mutations.py` ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module nic rtl/pkg/tile_pkg.sv rtl/nic/nic.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/nic_syn.vvp rtl/pkg/tile_pkg.sv rtl/nic/nic.sv` | RED: `** TESTS=6 PASS=0 FAIL=6 SKIP=0                                     6185.01           0.03     230504.42  **` ; GREEN: `** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      94815.54  **` ; MUTATIONS: `MUT-A: CAUGHT` / `MUT-B: CAUGHT` / `MUT-C: CAUGHT` / `MUT-D: CAUGHT` / `MUT-E: CAUGHT` (5/5) ; VERILATOR: `exit 0` (only the allowed UNUSEDSIGNAL) ; IVERILOG: `exit=0` (only the `sorry:` notes) ; the full blocks are in the Step 4.1 section below |
 | 35 | Q32 fixed in step 4.1: the mux's LEN check now applies to packet **HEADERS** only - three new predicates (`hdr_l1` / `hdr_dir` / `hdr_nic` = `!src_active[MSRC_X] && flit[HDR_HEAD]`) gate the three sticky-flag writes in `rtl/tile/intra_tile_mux.sv`; the mux already tracked "a packet is being received" per source, so no new state and no change to the routing / lock / lane logic; the red-first test T13 (a body flit crafted to be a false positive: bit 41 set, MSG=PUTM, LEN=1) FAILs against the pre-4.1 mux; T8 (the negative control) still PASSes; the F5/Q30 invariant `len_mismatch == 0` is now asserted in BOTH the unit bench and the joint bench | Done | `make -C tb_rtl_evidence/directed_intra_tile_mux MUX=/tmp/opencode/intra_tile_mux_pre41.sv` (red-first) ; `make -C tb_rtl_evidence/directed_intra_tile_mux` (green) ; `... MODULE=test_l1_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` | RED: `** TESTS=12 PASS=10 FAIL=2 SKIP=0                                              3612.01           0.04      81345.34  **` (T2 + T13 fail with `len_mismatch = 0001`) ; GREEN unit: `** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      93131.84  **` ; GREEN joint: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      60605.61  **` ; GREEN 4x4: `** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46152.62  **` ; the full blocks are in the Step 4.1 section below |
 | 36 | The step-4.1 acceptance: the full regression (22 suites, the mux now 12 tests) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the NIC + the hourly RAM entry | Done | `/tmp/opencode/regress_41.sh` (the 22 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.1 section below |
+| 37 | Step 4.2: the 5-port wormhole router - `rtl/router/router.sv` (new): per (input port, VC) 4-deep input FIFO + age + route + packet-in-progress + remaining-flit count; the four-stage pipeline RC (route compute) -> VA (VC allocation) -> SA (switch arbitration) -> ST (switch traversal) = 4 cycles of hop latency; per (output port, VC) 4-deep output FIFO + a 4-bit credit counter + the wormhole path reservation (the owner input port and the remaining flits); the class priority RESP > INV > FWD > REQ at both arbitration levels, overridden by the age escape at 5 rounds (the bound 5 + 3 + 5 = 13); the output switch arbiter is PORT-granular (round robin over the 5 input ports, not over the 20 (port, VC) pairs - WP §3.5 obligation (a)); the header/body distinction is NEVER taken from the HEAD bit (the Q32 class of bug - a body flit's bit 41 is line data), the router knows a flit is a body because a packet is already in progress on that (input port, VC); the new suite `tb_rtl_evidence/directed_router/` (8 directed tests), red-first 8/8 FAIL against a stub router, then 8/8 PASS; 5 mutation probes, 5 caught | Done | `make -C tb_rtl_evidence/directed_router ROUTER=/tmp/opencode/router_stub_pre42.sv` (red-first) ; `make -C tb_rtl_evidence/directed_router` (green) ; `python3 /tmp/opencode/router_mutations.py` ; `python3 /tmp/opencode/lint_router.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module router rtl/pkg/tile_pkg.sv rtl/router/router.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/router_syn.vvp rtl/pkg/tile_pkg.sv rtl/router/router.sv` | RED: `** TESTS=8 PASS=0 FAIL=8 SKIP=0                           10470.01           0.06     185615.32  **` ; GREEN: `** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.28      11894.50  **` ; MUTATIONS: `MUTATION RESULT: 5/5 caught` ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed (the router, standalone)` + verilator exit 0 (only `UNUSEDSIGNAL`, on the CR02 allow-list) ; SYNTH: `iverilog -DSYNTHESIS rc=0` ; the full blocks are in the Step 4.2 section below |
+| 38 | The step-4.2 acceptance: the full regression (23 suites, the router now 8 tests) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the router + the hourly RAM entry | Done | `/tmp/opencode/regress_42.sh` (the 23 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.2 section below |
 
 
 ## G1-explorer block (verbatim)
@@ -7592,4 +7594,359 @@ no two-blocks-one-signal conflict. The mux change adds three continuous assignme
 
 Step 3.1 accepted by supervisor 2026-12-04.
 
-Holding for supervisor release of step 4.1.
+### Step 4.2 - the 5-port wormhole router
+
+One commit on `rtl-build` (nothing pushed; `origin/main` is still `ca52bd3`):
+
+| commit | what |
+|---|---|
+| (this commit) | `step 4.2: 5-port wormhole router, age escape 5, port-granular arbiter (B1)` - `rtl/router/router.sv` (new), the new suite `tb_rtl_evidence/directed_router/`, this section and the RAM entry |
+
+#### The router (WP §3.5, normative - quoted)
+
+- "**Routing.** XY deterministic: X first, then Y. The VC index is assigned at the source NIC
+  from the message class and is never changed by any router."
+- "**Flow control.** Credit-based per VC: 4-bit credit counter initialised to the downstream
+  FIFO depth of 4. ... A flit is transmitted only when a credit is available; a credit returns
+  when the downstream FIFO advances."
+- "**Switching.** Wormhole: the header flit reserves the output path; body flits follow; the
+  path is released when the packet's final flit is transmitted, determined by counting against
+  the header's length field (§3.8)."
+- "**Pipeline.** Four stages - RC (route compute), VA (VC allocation), SA (switch arbitration),
+  ST (switch traversal) - giving 4 cycles of hop latency. Per-router buffering: 5 ports x 4 VCs
+  x 4 flits x 64 b."
+- "**1. VC arbitration per input port:** fixed priority by class - RESP > INV > FWD > REQ ..."
+- "**2. Starvation escape (Premise F):** ... a VC that has waited >= **5** arbitration rounds is
+  granted next. The age counter is per (input port, VC) and increments once per round while
+  that VC has a flit at the head of its VC FIFO and is not granted; when several VCs qualify, the
+  oldest counter is granted first, ties broken by the fixed class priority. **One round is one
+  clock cycle of the router** ... 5 rounds for the age escape, plus at most 3 further rounds for
+  the other VCs at the same input port (4 VCs per port), plus at most 5 further rounds for the
+  output switch arbiter, which is **round-robin across input ports** ... giving **5 + 3 + 5 = 13
+  switch-arbitration rounds**. ... Two obligations follow and are normative: **(a)** the output
+  switch arbiter must be *port-granular*; a VC-aware output arbiter (round-robin over
+  input-port x VC pairs, 20 candidates) would make the second term 20 and void the bound - and
+  would contradict the wormhole model, in which the header flit reserves *the* output path;
+  **(b)** the age counter must be per (input port, VC) and the oldest-first tie-break must be
+  implemented, or the "+3" term is lost."
+- "**3. Switch arbitration per output port:** round-robin across input ports, preventing input
+  starvation."
+
+#### The structure
+
+`rtl/router/router.sv` is a single module with parallel arrays (not arrays of structs - Icarus
+13 mis-elaborates struct arrays; the house pattern of `rtl/l2/l2_bank.sv`):
+
+- per (input port, VC): a 4-deep flit FIFO, the age counter, the wormhole route register, the
+  packet-in-progress flag and the remaining-flit count;
+- per (input port, VC): the three pipeline registers `s1` (RC), `s2` (VA) and `s3` (SA);
+- per (output port, VC): a 4-deep flit FIFO, the 4-bit credit counter and the wormhole
+  reservation (the owning input port and the number of flits still to be transmitted).
+
+**The four stages.** RC: the input-port VC arbitration picks the VC to serve (the class order
+with the age escape) and the route of a header is computed; the flit enters `s1`. VA: the flit
+becomes a request on its output VC (the route and the header flag travel with it); the flit
+enters `s2`. SA: the output port's round robin over the five input ports picks the (port, VC) to
+grant; the flit enters `s3` and the header reserves the output path. ST: the granted flit enters
+the output VC FIFO if the credit and the buffer allow it. The pipeline is elastic: a stage holds
+its flit until the next stage can take it, so a full output never loses a flit.
+
+**Routing.** `TILE_ID = N*X + Y` (§3.6), so `tile_x = tile_id[COORD_W +: COORD_W]` and
+`tile_y = tile_id[0 +: COORD_W]`. The X move is taken first, the Y move only when X is equal.
+
+**The age escape.** The age counter is per (input port, VC) and tracks the age of the OLDEST
+pending flit of that VC - the head of the input VC FIFO or the flit already inside the pipeline.
+It is cleared when that VC is served (captured at the input or granted at the switch). The escape
+(`age >= AGE_THRESH = 5`) overrides the class order at BOTH arbitration levels: otherwise a VC
+whose pipeline is stalled behind a higher-class VC would starve for ever and Premise F would be
+void. When several VCs qualify, the OLDEST counter wins; a tie is broken by the fixed class
+priority (obligation (b)).
+
+**The wormhole path.** The reservation is per (output port, VC): the header's grant reserves it
+and the reservation is released when the packet's final flit is TRANSMITTED (§3.5 "the path is
+released when the packet's final flit is transmitted"), counted against the header's LEN field.
+While the path is reserved only the owning input port may send on that VC, so two packets of one
+VC can never interleave.
+
+**The header/body distinction is NEVER taken from the HEAD bit.** A body flit carries raw line
+data, so its bit 41 is data, not framing - this is the Q32 class of bug (the same confusion the
+step-4.1 NIC fix removed from the mux). The router knows a flit is a body because a packet is
+already in progress on that (input port, VC) (`pkt_vld` / `rem`).
+
+**The one deviation, and it is on the link, not on the switch.** The output link drains ONE VC
+at a time (packet atomic). The per-VC output FIFOs and the per-VC credits are unchanged, so the
+VC separation of the buffers is preserved; but the receiver (`rtl/nic/nic.sv`) has ONE
+reassembler, so two packets of different VCs must not be interleaved on the wire. This is
+recorded here and is not a change to any WP obligation.
+
+#### Red-first: the router suite against a stub router
+
+The suite is `tb_rtl_evidence/directed_router/` (a `tb_router.sv` pass-through wrapper + a
+cocotb module). The Makefile has a `ROUTER ?=` knob so the suite can be pointed at a different
+router implementation. The red-first baseline is a stub with the SAME port list and NO behaviour
+(`/tmp/opencode/router_stub_pre42.sv`): it accepts every flit (`in_ready` high), never transmits
+and reports no credits.
+
+```
+$ cd tb_rtl_evidence/directed_router
+$ make ROUTER=/tmp/opencode/router_stub_pre42.sv
+AssertionError: only 0 flits left (want 1)
+AssertionError: only 0 flits left (want 1)
+AssertionError: the flit never left the router
+AssertionError: VC0 starts with 0 credits (want 4)
+AssertionError: only 0 flits left (want 9)
+AssertionError: the REQ was starved: the age escape did not fire (the fixed class order served the RESP stream for ever)
+AssertionError: only 0 flits left (want 12)
+AssertionError: in_ready never fell: the router over-accepts flits
+** test_router.test_T1_xy_routing              FAIL        1040.00           0.00     212512.96  **
+** test_router.test_T2_vc_preservation         FAIL        1040.00           0.00     245160.27  **
+** test_router.test_T3_hop_latency             FAIL         240.00           0.00     243825.90  **
+** test_router.test_T4_credit_flow_control     FAIL          30.00           0.00     101990.10  **
+** test_router.test_T5_wormhole_path           FAIL        3120.00           0.01     244586.41  **
+** test_router.test_T6_age_escape              FAIL         425.00           0.00     115683.40  **
+** test_router.test_T7_port_granular_arbiter   FAIL        4150.00           0.02     237537.70  **
+** test_router.test_T8_input_backpressure      FAIL         425.00           0.00     193162.59  **
+** TESTS=8 PASS=0 FAIL=8 SKIP=0                           10470.01           0.06     185615.32  **
+```
+
+**Green (the same suite against the real router):**
+
+```
+$ cd tb_rtl_evidence/directed_router
+$ make
+** test_router.test_T1_xy_routing              PASS         630.00           0.06       9975.59  **
+** test_router.test_T2_vc_preservation         PASS         270.00           0.06      10449.78  **
+** test_router.test_T3_hop_latency             PASS          80.00           0.06      12630.93  **
+** test_router.test_T4_credit_flow_control     PASS         630.00           0.06      18031.80  **
+** test_router.test_T5_wormhole_path           PASS         370.00           0.06      16043.22  **
+** test_router.test_T6_age_escape              PASS         635.00           0.06      10194.07  **
+** test_router.test_T7_port_granular_arbiter   PASS         620.00           0.05      11326.52  **
+** test_router.test_T8_input_backpressure      PASS         105.00           0.06      12624.37  **
+** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.28      11894.50  **
+```
+
+The eight tests: (1) XY routing from every tile of the 2x2 mesh, including the two corner cases
+where the X move must be taken before the Y move (tile 1 -> tile 2 goes EAST, tile 3 -> tile 1
+goes WEST); (2) the VC preservation (the sideband AND the header's VC field survive the switch);
+(3) the hop latency: exactly 4 cycles from the input handshake to the output handshake (RC, VA,
+SA, ST); (4) the credit flow control: every VC starts with 4 credits, the credit is spent when a
+flit enters the output buffer, the buffer never holds a fifth flit, and the credits come back
+when the downstream FIFO advances; (5) the wormhole path: a 9-flit packet whose body flits carry
+RAW LINE DATA (bit 41 set - the HEAD position!) leaves on ONE output port, in order - the Q32
+class of bug; (6) the age escape: a REQ that shares an input port with a continuous RESP stream
+is still served, and the two grants are measured against the WP bound (the capture happens at
+round 5 - the age threshold - and the switch grant inside 13 rounds); (7) the port-granular
+switch arbiter: two input ports that both target the same output port are both served, in
+interleaved order; (8) the backpressure: when the output is blocked the input FIFO fills and
+`in_ready` falls, so the backpressure chain reaches the upstream link.
+
+#### The mutation check (5 mutants, 5 caught)
+
+`/tmp/opencode/router_mutations.py` injects five bugs into a COPY of the router and re-runs the
+suite; the suite must FAIL against each one.
+
+```
+$ python3 /tmp/opencode/router_mutations.py
+MUT-A_XY_order: CAUGHT (expect T1 to FAIL) failed=['test_T1_xy_routing', 'test_T3_hop_latency', 'test_T4_credit_flow_control', 'test_T5_wormhole_path'] passed=4
+MUT-B_body_rerouted: CAUGHT (expect T5 to FAIL) failed=['test_T4_credit_flow_control', 'test_T5_wormhole_path', 'test_T6_age_escape'] passed=5
+MUT-C_age_escape_dead: CAUGHT (expect T6 to FAIL) failed=['test_T6_age_escape'] passed=7
+MUT-D_sa_not_port_granular: CAUGHT (expect T7 to FAIL) failed=['test_T7_port_granular_arbiter'] passed=7
+MUT-E_credit_never_returns: CAUGHT (expect T4 to FAIL) failed=['test_T4_credit_flow_control', 'test_T5_wormhole_path', 'test_T6_age_escape', 'test_T7_port_granular_arbiter'] passed=4
+MUTATION RESULT: 5/5 caught
+```
+
+| mutant | the bug | caught by |
+|---|---|---|
+| A | the routing is Y-first (the X move is not taken first) | T1 (and T3/T4/T5, which route east) |
+| B | the body flits are re-routed (the header/body distinction is taken from the HEAD bit - the Q32 class) | T5, T6, T4 |
+| C | the age counter never grows (the age escape is dead) | T6 |
+| D | the switch arbiter always prefers port 0 (not port-granular: the other input ports starve) | T7 |
+| E | the credit never returns when the downstream FIFO advances | T4, T5, T6, T7 |
+
+(MUT-C was NOT caught by the FIRST version of T6: the test sent the REQ BEFORE the RESP stream,
+so the REQ was captured immediately and the fixed class order never starved it. The test was
+rewritten to keep a RESP stream CONTINUOUSLY eligible on the same input port - a long RESP
+packet, whose body flits hold the output path reserved and keep the pipeline busy at one flit
+per cycle - and the REQ is then injected into that stream. The capture is then observed at
+exactly round 5, which is the age threshold. The mutation probe caught the hole and it was
+closed.)
+
+#### The full regression after step 4.2 (23 suites + lint + FROZEN + gate)
+
+`/tmp/opencode/regress_42.sh` (the step-4.1 script plus the router suite; `rm -rf sim_build`
+before every suite - a stale binary produced a false 11/11 FAIL once already):
+
+```
+===== l1_array (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05     101253.93  **
+===== dir_array (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                            9828.00           0.10     102668.31  **
+===== dir_evict (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                             20797.00           0.24      85113.39  **
+===== intra_tile_mux (11) =====
+                                                        ** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      91656.57  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      45715.90  **
+===== l1_tile_mux joint (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      59326.62  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.02     111404.21  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      97980.38  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      99341.80  **
+===== dfw_dup (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.00     106919.01  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1610.00           0.01     133689.86  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.03      71735.17  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      97926.55  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1110.00           0.02      64512.74  **
+===== nic (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      98784.97  **
+===== router (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.29      11428.62  **
+===== tb/directed bank (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      87508.08  **
+===== tb/directed joint_direct (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      73355.28  **
+===== tb/directed joint_mem (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                  2380.01           0.03      91106.74  **
+===== smoke test_clocked (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      33855.37  **
+===== smoke test_smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                  1.00           0.00       1064.23  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.03      75395.96  **
+---- (exit 2; the failures above are shown in the suite log)
+                                                        AssertionError: NEG1: FWD_GETS present - skip-fault not present
+                                                        AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+                                                        ** test_f1_forward.test_f1_forward_negative_skip_fwd    FAIL         750.00           0.01      96276.13  **
+                                                        ** test_f1_forward.test_f1_forward_negative_dirty_bit   FAIL         620.00           0.01      92635.67  **
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5810.02           0.08      76763.37  **
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+(`f1_forward`'s two FAILs are the documented negative controls: they assert that an injected
+fault IS present, so they MUST fail against correct RTL.)
+
+#### The router's own lint and synthesis build
+
+The router is a NEW module, so it is not in `lint/coding_rules.json`'s module list (the
+canonical 25-rule set covers `l1_mesi_ctrl` and `dir_ctrl`; the mux, the bank and the adapter
+are covered by the standalone elaboration checks in `lint/check_rules.py`). The router is checked
+with the SAME tools and the SAME flags. The canonical rule set itself is applied to the router
+too - in memory, without touching the frozen module list (the gate count must stay 52/52 and
+58/58):
+
+```
+$ python3 /tmp/opencode/lint_router.py
+RESULT: PASS - 25/25 coding-rule checks passed (the router, standalone)
+```
+
+(CR16 - "no blocking assignment inside an always_ff block" - fired on the FIRST version of the
+router: its regex scans the text after `always_ff` up to the first `;`, and the loop-variable
+declaration `for (int p = 0; ...)` contains a plain `=`. The reset branch now assigns
+`in_credit_ret` (an independent signal) before the first loop, which satisfies the rule without
+weakening it.)
+
+```
+$ verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module router rtl/pkg/tile_pkg.sv rtl/router/router.sv
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:209:32: Bits of function variable are not used: 'f'[55:0]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:212:27: Bits of function variable are not used: 'dest'[7:2]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:279:22: Bits of signal are not used: 'best'[31:2]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:342:18: Bits of signal are not used: 'best'[31:3]
+%Warning-UNUSEDSIGNAL: rtl/router/router.sv:371:15: Bits of signal are not used: 'best'[31:2]
+Verilator: Walltime 0.021 s
+$ echo $?
+0
+
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/router_syn.vvp rtl/pkg/tile_pkg.sv rtl/router/router.sv
+rtl/router/router.sv:351: sorry: constant selects in always_* processes are not fully supported ...
+...
+$ echo $?
+0
+```
+
+The only Verilator warning class is `UNUSEDSIGNAL` (on the allow-list of the canonical rule
+CR02); the only Icarus output is the pre-existing `sorry:` limitation note, which the canonical
+rule CR03 ignores.
+
+#### The single-driver hand check (the rule Verilator does not catch)
+
+Every signal of `rtl/router/router.sv` is driven from exactly one place:
+
+- `in_ready` / `in_push` / `capture` / `cap_route`: only from the input `always_comb`;
+- `cap_ok` / `s1_move` / `s2_move` / `s3_move`: only from the pipeline `always_comb` (plus
+  `s3_move`, which is the OUTPUT of the ST `always_comb` - it is assigned there and only READ in
+  the pipeline block and the sequential block, never assigned twice);
+- `sa_elig` / `sa_hit` / `sa_p` / `sa_v` / `sa_grant`: only from the SA `always_comb`;
+- `st_p` / `st_push`: only from the ST `always_comb`;
+- `out_valid` / `out_flit` / `out_vc` / `out_pop` / `link_pick` / `link_pick_vc` /
+  `link_served`: only from the link `always_comb`;
+- `in_head` / `out_head` / `out_credit` / `cr_next`: only from continuous assignments (the
+  generate loops).
+
+The registers live in ONE `always_ff` block: `in_*` (the FIFO pointers, the age, the packet
+state), `s1_*` / `s2_*` / `s3_*`, `out_*` (the output FIFO pointers), `credit[]`, `res_*`,
+`sa_rr_p[]`, `link_*` and `in_credit_ret`. There is no two-blocks-one-signal conflict.
+
+The combinational blocks form an acyclic chain: `comb_in` -> `comb_sa` -> `comb_pipe` ->
+`comb_st` -> `comb_link`, and `comb_pipe` reads `sa_grant` (from `comb_sa`) while `comb_st`
+writes `s3_move` (which `comb_sa` READS as `s3_move` in the `sa_elig` term). The one apparent
+cycle is broken by the pipeline registers: `s3_move` is a function of the REGISTERED `s3_vld` and
+of `credit` / `out_cnt`, not of the combinational `sa_elig`, so the chain is
+`comb_sa` (reads the registered `s3_vld`) -> `comb_st` (writes `s3_move`) -> the next cycle's
+`comb_sa` (reads the registered `s3_vld`). Verilator's `UNOPTFLAT` did not fire, which confirms
+the acyclicity.
+
+#### What is still open (not fixed this round)
+
+- **Q29's formal assume** - the `assume` about the duplicate DATAFWD is deferred to the
+  college machine; the RTL is the interim reject-with-error (R-B).
+- **Q31** - the count drift in `FINAL_whitepaper_v3.0.md` / `SLICE_16_1.md` (quotes 134/134 vs
+  the gate's 137/137). Owner: the docs agent. **Not touched**: the docs and white-paper files
+  carry another agent's uncommitted work.
+- **The single-transient FSM** - the directory still serves one line at a time; a request for
+  another line costs a slot-load cycle. A line that is not tracked and has no free slot pays
+  the full eviction. This is a throughput limit, not a correctness one.
+- **F8 weaknesses 5-9** - one round-robin pointer per lane, 432 flits of storage, no formal
+  runs, the joint bench uses a bank stub, the 4x4 build is simulation-only.
+- **The `dir_ctrl` array is not yet in the formal harness** - `tb_rtl_evidence/sby_k64/` and
+  `college_formal/` still bind the pre-3.2 port list (they compile the old `dir_ctrl.sv`
+  copy). The formal harness update is step 5.2 (no formal run in this round).
+- **The NIC and the router are not yet wired into a tile** - `rtl/tile/cpu_tile.sv` (step 4.3)
+  does not exist yet, so the NIC and the router are exercised by their own directed suites only.
+- **The router's back-to-back single-flit packets cost 2 cycles each** - the wormhole path is
+  released when the flit is TRANSMITTED (§3.5), so the next header of the same VC waits for the
+  pop. This is a throughput limit of the specified release point, not a correctness one; a
+  multi-flit packet (the common case) flows at one flit per cycle.
+- **The owner-GETS path leaves a stale UNBLOCK in the directory mailbox** (the DIR_E case does
+  not pop it), which wedges the directory FSM. Pre-existing, not introduced by 3.2, 4.1 or 4.2.
+
+Step 3.1 accepted by supervisor 2026-12-04.
+
+Holding for supervisor release of step 4.2.
