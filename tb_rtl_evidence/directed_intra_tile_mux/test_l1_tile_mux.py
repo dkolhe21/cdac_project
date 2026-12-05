@@ -47,10 +47,10 @@ def assert_clean(dut):
     """F5/Q30: a mux test must end with no overflow flag - a dropped flit
     fails the suite instead of passing quietly.
 
-    len_mismatch is not checked here: the mux reads the HEAD bit of every
-    accepted flit, so a body flit whose line data has bit 41 set raises the
-    flag (a false positive, filed as Q32). The overflow flags are the drop
-    evidence the ruling asks for.
+    len_mismatch is checked too: since step 4.1 the LEN check applies to
+    packet HEADERS only (Q32), so a well-formed packet can no longer raise
+    the flag by accident (the bank stub returns an all-ones line, so every
+    body flit has bit 41 set - the exact false positive Q32 filed).
     """
     assert int(dut.ovf_l1.value) == 0, \
         f"ovf_l1 = {int(dut.ovf_l1.value):04b} (a source FIFO overflowed)"
@@ -58,6 +58,9 @@ def assert_clean(dut):
         f"ovf_dir = {int(dut.ovf_dir.value):04b} (a directory FIFO overflowed)"
     assert int(dut.ovf_nic.value) == 0, \
         f"ovf_nic = {int(dut.ovf_nic.value):04b} (a NIC FIFO overflowed)"
+    assert int(dut.len_mismatch.value) == 0, \
+        f"len_mismatch = {int(dut.len_mismatch.value):04b} " \
+        "(a well-formed packet must not raise the length flag)"
     assert int(dut.rx_oflow.value) == 0, \
         "the tile reported an overflow (the directory included)"
 

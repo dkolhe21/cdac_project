@@ -15,6 +15,8 @@ T11 directory metering: the mux stops a VC at dir_ctrl's RXQ_DEPTH and
     restarts it when the directory reports that VC's mailbox empty
 T12 the credit is released per VC (dir_ctrl.rx_vc_occ_o, R-A): a busy
     mailbox on another VC must not hold this VC's lane
+T13 the LEN check applies to packet HEADERS only (Q32): a body flit whose
+    line data has bit 41 set must NOT raise len_mismatch
 
 The mux is buffered: a flit offered on an input port is latched, and the
 matching output shows it one clock edge later. Every assertion below is
@@ -169,14 +171,15 @@ async def idle(dut, cycles=3):
         await Timer(1, unit="ns")
 
 
-def assert_clean(dut):
+def assert_clean(dut, len_flag=False):
     """F5/Q30: a mux test must end with no overflow flag - a dropped flit
     fails the suite instead of passing quietly.
 
-    len_mismatch is not checked here: the mux reads the HEAD bit of every
-    accepted flit, so a body flit whose line data has bit 41 set raises the
-    flag (a false positive, filed as Q32). The overflow flags are the drop
-    evidence the ruling asks for.
+    len_flag=True for the NEGATIVE CONTROL (T8): the length flag is expected
+    to be set there, so it is not checked for zero. Every other test must end
+    with len_mismatch == 0 as well: since step 4.1 the LEN check applies to
+    packet HEADERS only (Q32), so a well-formed packet can no longer raise
+    the flag by accident.
     """
     assert int(dut.ovf_l1.value) == 0, \
         f"ovf_l1 = {int(dut.ovf_l1.value):04b} (a source FIFO overflowed)"
@@ -184,6 +187,10 @@ def assert_clean(dut):
         f"ovf_dir = {int(dut.ovf_dir.value):04b} (a directory FIFO overflowed)"
     assert int(dut.ovf_nic.value) == 0, \
         f"ovf_nic = {int(dut.ovf_nic.value):04b} (a NIC FIFO overflowed)"
+    if not len_flag:
+        assert int(dut.len_mismatch.value) == 0, \
+            f"len_mismatch = {int(dut.len_mismatch.value):04b} " \
+            "(a well-formed packet must not raise the length flag)"
 
 
 @cocotb.test()
@@ -437,8 +444,8 @@ async def test_T8_length_mismatch(dut):
     assert int(dut.len_mismatch.value) & (1 << VC_REQ), "the flag is sticky"
 
     # T8 is the negative control for len_mismatch: the overflow flags must
-    # still be clear.
-    assert_clean(dut)
+    # still be clear, and the length flag is EXPECTED to be set.
+    assert_clean(dut, len_flag=True)
     dut._log.info("T8 PASS: length mismatch flag works")
 
 
@@ -535,3 +542,46 @@ async def test_T12_per_VC_credit_release(dut):
 
     assert_clean(dut)
     dut._log.info("T12 PASS: the credit is released per VC")
+
+
+@cocotb.test()
+async def test_T13_len_mismatch_checks_headers_only(dut):
+    """T13 (Q32): the LEN check applies to packet HEADERS only.
+
+    A body flit is pure payload (WP §3.8): its bit 41 is DATA, not framing.
+    The mux's own header comment says a body flit's framing bits cannot be
+    read as framing, but the sticky flag used to read them anyway, so a
+    well-formed 9-flit packet raised len_mismatch whenever the line data
+    happened to have bit 41 set.
+
+    The body flit below is crafted to be a false positive: bit 41 set, the
+    MSG field says PUTM (msg_to_len = 9) and the LEN field says 1. A mux
+    that checks every flit with the HEAD bit set flags it; a mux that
+    checks the HEADERS only does not.
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+
+    hdr = _hdr(MSG_PUTM, src=TILE_ID, dst=TILE_ID, vc=VC_REQ,
+               addr=ADDR_HOME0, we=1, excl=1, length=9)
+    # a body flit whose bit 41 is set: DATA, not a framing bit
+    body_bad = (1 << HDR_HEAD) | (1 << HDR_LEN_LO) | (MSG_PUTM << HDR_MSG_LO)
+    body = [body_bad] + [0] * 7
+
+    task = cocotb.start_soon(collect(dut, 'dir_req', 20))
+    await send_flit(dut, 'l1_req', hdr)
+    for bf in body:
+        await send_flit(dut, 'l1_req', bf)
+    seen = await task
+
+    # the packet itself is unaffected: it leaves as one 9-flit packet
+    assert seen == [hdr] + body, \
+        f"expected the whole packet in order, got {len(seen)} flits"
+
+    # ... and the flag must NOT be raised by a BODY flit
+    assert int(dut.len_mismatch.value) == 0, (
+        f"len_mismatch = {int(dut.len_mismatch.value):04b}: the LEN check ran on a "
+        "BODY flit (its bit 41 is line data, not framing) - Q32")
+
+    assert_clean(dut)
+    dut._log.info("T13 PASS: the LEN check applies to headers only")

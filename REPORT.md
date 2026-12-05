@@ -40,6 +40,9 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 31 | Step 3.2: the directory becomes a **32-entry array** in `rtl/directory/dir_ctrl.sv` - one entry = one packed 32-bit word (WP §3.2 layout: `Valid \| Sharers \| Owner \| State`, 2x2: V[9] / Sharers[8:5] / Owner[4:3] / State[2:0]) + the resident line address as the tag; the FSM stays a single transient (the shadow registers ARE the active entry), a request for a line in another slot does a 1-cycle slot load, an untracked line takes a free slot, and only a FULL array recalls the LRU victim (per-entry saturating age counters, 0 = MRU / 31 = LRU); new suite `tb_rtl_evidence/directed_dir_array/` (T1 the packed word, T2 32 independent entries, T3 the LRU victim, T4 the I->E->S->M->I walk), red-first 4/4 FAIL against the pre-3.2 `dir_ctrl`, then 4/4 PASS | Done | `make -C tb_rtl_evidence/directed_dir_array` (red-first with `DIR_CTRL=/tmp/opencode/dir_ctrl_pre32.sv PROBE=0`, then green) ; `iverilog -g2012 -DSYNTHESIS -Wall` ; `md5sum -c rtl/FROZEN.md5` | RED: `** TESTS=4 PASS=0 FAIL=4 SKIP=0                           39558.00           0.63      62662.97  **` ; GREEN: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                            9828.00           0.09     105432.07  **` ; FROZEN: `rtl/directory/dir_ctrl.sv: OK` ; the four failure traces and the full block are in the Step 3.2 section below |
 | 32 | The 3.2 consequences in the other suites: `directed_dir_evict/` rewritten for the array-full trigger (the eviction no longer displaces the single resident line; the victim is the LRU entry) - red-first 5/5 FAIL against the pre-3.2 `dir_ctrl`, then 5/5 PASS ; `directed_l1_array/` gained T5 (multi-resident L1 lines with the REAL directory - the pre-3.2 directory invalidated the L1's other lines) - red-first FAIL, then 5/5 PASS ; `tb/directed` J7's burst now targets ONE line (a NEW line costs one extra cycle in the array, so a burst over 32 different lines no longer outruns the adapter's drain and would no longer measure the adapter) | Done | `make -C tb_rtl_evidence/directed_dir_evict` ; `make -C tb_rtl_evidence/directed_l1_array` ; `make -C tb/directed MODULE=tb_l2_joint_direct` | dir_evict RED: `** TESTS=5 PASS=0 FAIL=5 SKIP=0                              1130.00           0.02      52278.02  **` ; dir_evict GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0                             20797.00           0.25      81770.46  **` ; l1_array RED: `** TESTS=5 PASS=4 FAIL=1 SKIP=0                                            4760.01           0.04     107139.05  **` ; l1_array GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05      96732.09  **` ; joint_direct: `** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      74509.34  **` ; the full blocks are in the Step 3.2 section below |
 | 33 | The step-3.2 acceptance: the full regression (22 suites) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build + the hourly RAM entry | Done | `/tmp/opencode/regress_32.sh` (the 22 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/dir_syn32.vvp rtl/pkg/tile_pkg.sv rtl/directory/dir_ctrl.sv` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; SYNTH: `exit=0` ; every suite's `TESTS=` line is in the Step 3.2 section below |
+| 34 | Step 4.1: the RTL NIC `rtl/nic/nic.sv` - packetisation (a GETS is ONE flit, a cache-line PUTM is NINE: header + 8 pure-payload body flits), LEN from `msg_to_len()`, the VC index is the message CLASS (REQ/FWD/RESP/INV = 0/1/2/3), per-VC 4-bit credit counters (decrement on a transmission, saturating increment on a credit-return pulse, a flit leaves only with a credit), 4-flit TX/RX FIFOs per VC, RX reassembly with the sticky `len_mismatch_o` / `vc_mismatch_o` flags; new suite `tb_rtl_evidence/directed_nic/` (6 tests), red-first 6/6 FAIL against a stub NIC, then 6/6 PASS; 5 mutants injected - all 5 caught | Done | `make -C tb_rtl_evidence/directed_nic NIC=/tmp/opencode/nic_stub_pre41.sv` (red-first) ; `make -C tb_rtl_evidence/directed_nic` (green) ; `python3 /tmp/opencode/nic_mutations.py` ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module nic rtl/pkg/tile_pkg.sv rtl/nic/nic.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/nic_syn.vvp rtl/pkg/tile_pkg.sv rtl/nic/nic.sv` | RED: `** TESTS=6 PASS=0 FAIL=6 SKIP=0                                     6185.01           0.03     230504.42  **` ; GREEN: `** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      94815.54  **` ; MUTATIONS: `MUT-A: CAUGHT` / `MUT-B: CAUGHT` / `MUT-C: CAUGHT` / `MUT-D: CAUGHT` / `MUT-E: CAUGHT` (5/5) ; VERILATOR: `exit 0` (only the allowed UNUSEDSIGNAL) ; IVERILOG: `exit=0` (only the `sorry:` notes) ; the full blocks are in the Step 4.1 section below |
+| 35 | Q32 fixed in step 4.1: the mux's LEN check now applies to packet **HEADERS** only - three new predicates (`hdr_l1` / `hdr_dir` / `hdr_nic` = `!src_active[MSRC_X] && flit[HDR_HEAD]`) gate the three sticky-flag writes in `rtl/tile/intra_tile_mux.sv`; the mux already tracked "a packet is being received" per source, so no new state and no change to the routing / lock / lane logic; the red-first test T13 (a body flit crafted to be a false positive: bit 41 set, MSG=PUTM, LEN=1) FAILs against the pre-4.1 mux; T8 (the negative control) still PASSes; the F5/Q30 invariant `len_mismatch == 0` is now asserted in BOTH the unit bench and the joint bench | Done | `make -C tb_rtl_evidence/directed_intra_tile_mux MUX=/tmp/opencode/intra_tile_mux_pre41.sv` (red-first) ; `make -C tb_rtl_evidence/directed_intra_tile_mux` (green) ; `... MODULE=test_l1_tile_mux` ; `... MODULE=test_intra_tile_mux_4x4` | RED: `** TESTS=12 PASS=10 FAIL=2 SKIP=0                                              3612.01           0.04      81345.34  **` (T2 + T13 fail with `len_mismatch = 0001`) ; GREEN unit: `** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      93131.84  **` ; GREEN joint: `** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      60605.61  **` ; GREEN 4x4: `** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46152.62  **` ; the full blocks are in the Step 4.1 section below |
+| 36 | The step-4.1 acceptance: the full regression (22 suites, the mux now 12 tests) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the NIC + the hourly RAM entry | Done | `/tmp/opencode/regress_41.sh` (the 22 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.1 section below |
 
 
 ## G1-explorer block (verbatim)
@@ -7279,4 +7282,314 @@ rtl/directory/dir_ctrl.sv: OK
 
 Step 3.1 accepted by supervisor 2026-12-04.
 
-Holding for supervisor release of step 3.2.
+### Step 4.1 - the NIC (per-VC credits) + the Q32 head-only LEN check
+
+One commit on `rtl-build` (nothing pushed; `origin/main` is still `ca52bd3`):
+
+| commit | what |
+|---|---|
+| (this commit) | `step 4.1: NIC with per-VC credits + head-only LEN check (Q32 fixed)` - `rtl/nic/nic.sv` (new), `rtl/tile/intra_tile_mux.sv` (the Q32 fix), the new suite `tb_rtl_evidence/directed_nic/`, the mux T13 + the strengthened `assert_clean` in both mux benches, `QUESTIONS.md` (Q32 closed), this section and the RAM entry |
+
+#### The NIC (WP §3.5, §3.8)
+
+`rtl/nic/nic.sv` is the tile's Network Interface Controller: it packetises a local
+message into flits, assigns the VC, and reassembles an incoming packet back into a
+message.
+
+**Packetisation.** The packet length comes from `tile_pkg::msg_to_len()` - the single
+source of truth, never re-encoded here. A control message (GETS, GETM, INV, ...) is ONE
+flit: `HEAD=1, TAIL=1, LEN=1`. A cache-line message (PUTM, DATA, DATAFWD) is NINE flits:
+a header plus EIGHT body flits that carry `data[63:0] ... data[511:448]`. **A body flit
+is pure payload - no framing bits at all.** The TAIL bit is set only on a single-flit
+packet (§3.8: "Set only on single-flit packets"); the header's LEN field delimits a
+multi-flit packet. A body flit's bit 41 is therefore DATA, not the HEAD bit - this is
+exactly the confusion Q32 filed, and the NIC never repeats it (the reassembler reads the
+HEAD bit of the FIRST flit of a packet only).
+
+**The VC index is the message CLASS** (§3.5): `msg_to_vc()` maps the class to the VC -
+REQ (0), FWD (1), RESP (2), INV (3). The router never changes it. The VC field inside the
+header is a CHECKED field (§3.8): the NIC compares it with the class on TX and with the
+arriving VC sideband on RX, and a mismatch sets the sticky `vc_mismatch_o` and drops the
+packet.
+
+**Credits.** One 4-bit counter per VC, reset to 4 (the downstream FIFO depth). It is
+decremented on every flit actually transmitted on that VC and incremented by a
+credit-return pulse from the router (saturating at 4). **A flit is only transmitted when
+that VC's credit is non-zero** - so the NIC can never over-issue its downstream FIFO.
+`credit_o` exposes the four counters.
+
+**FIFOs and arbitration.** 4 flits per VC on the TX and the RX side (§3.5). The TX
+arbitration is the class priority RESP > INV > FWD > REQ (§3.5) - the same order the
+router uses; the RX reassembler mirrors it and pins itself to the VC of a packet in
+progress (a packet is contiguous on its VC).
+
+**The sticky flags.** `len_mismatch_o` (the header's LEN does not match the message
+class) and `vc_mismatch_o` (the VC sideband or the header's VC field does not match the
+class). The offending packet is DROPPED, never repaired: the reassembler consumes the
+rest of the packet's flits so it stays in sync with the wire.
+
+#### The Q32 fix (the mux's head-only LEN check)
+
+Q32 was the mux's `len_mismatch` false positive: the mux read the HEAD bit of EVERY
+accepted flit, so a body flit (whose bit 41 is line data) raised the flag although
+nothing was malformed. The F5/Q30 invariant `len_mismatch == 0` was therefore not
+satisfiable and could not be asserted.
+
+The fix is three predicates in `rtl/tile/intra_tile_mux.sv`:
+
+```
+logic hdr_l1, hdr_dir, hdr_nic;
+assign hdr_l1  = !src_active[MSRC_L1]  && l1_req_flit[HDR_HEAD];
+assign hdr_dir = !src_active[MSRC_DIR] && dir_rsp_flit[HDR_HEAD];
+assign hdr_nic = !src_active[MSRC_NIC] && nic_rsp_flit[HDR_HEAD];
+```
+
+and the three sticky-flag writes now use them (`push_X && hdr_X && len_bad(...)`). The
+mux ALREADY tracked "a packet is being received" per source (`src_active`), so this is
+the same predicate the queue uses for `q_start` - **no new state, and no change to the
+routing, the packet-atomic lock or the lane logic**. The `len_bad()` function itself is
+untouched.
+
+#### Red-first: the NIC suite against a stub NIC
+
+The suite is `tb_rtl_evidence/directed_nic/` (a `tb_nic.sv` wrapper that exposes every
+NIC port + a cocotb module). The Makefile has a `NIC ?=` knob so the suite can be pointed
+at a different NIC implementation. The red-first baseline is a stub with the SAME port
+list and NO behaviour (`/tmp/opencode/nic_stub_pre41.sv`): it never accepts a message,
+never transmits and never reassembles.
+
+```
+$ cd tb_rtl_evidence/directed_nic
+$ make NIC=/tmp/opencode/nic_stub_pre41.sv
+AssertionError: the NIC never accepted the message
+AssertionError: the VC0 credit starts at 0 (want 4)
+AssertionError: the NIC's RX FIFO was full
+** test_nic.test_packetisation_control_and_cache_line   FAIL        2025.00           0.01     289164.35  **
+** test_nic.test_vc_by_message_class                    FAIL        2025.00           0.01     334468.77  **
+** test_nic.test_credit_decrement_and_stall             FAIL          30.00           0.00      69272.94  **
+** test_nic.test_credit_stall_and_single_return         FAIL        2025.00           0.01     334602.40  **
+** test_nic.test_rx_line_packet_with_body_bits_set      FAIL          40.00           0.00      94812.69  **
+** test_nic.test_rx_length_mismatch_is_dropped          FAIL          40.00           0.00     109128.36  **
+** TESTS=6 PASS=0 FAIL=6 SKIP=0                                     6185.01           0.03     230504.42  **
+```
+
+**Green (the same suite against the real NIC):**
+
+```
+$ cd tb_rtl_evidence/directed_nic
+$ make
+** test_nic.test_packetisation_control_and_cache_line   PASS         270.00           0.00      81760.68  **
+** test_nic.test_vc_by_message_class                    PASS         230.00           0.01     107184.40  **
+** test_nic.test_credit_decrement_and_stall             PASS         140.00           0.00     124220.30  **
+** test_nic.test_credit_stall_and_single_return         PASS         210.00           0.00     137755.62  **
+** test_nic.test_rx_line_packet_with_body_bits_set      PASS         140.00           0.00      95425.41  **
+** test_nic.test_rx_length_mismatch_is_dropped          PASS         130.00           0.01     133852.75  **
+** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      94815.54  **
+```
+
+The six tests are: (1) packetisation (a GETS is exactly ONE flit, a PUTM exactly NINE,
+with the body flits carrying the eight data words in order), (2) the VC by class (the
+sideband AND the header's VC field), (3) the credit decrement (a 9-flit PUTM drains
+`credit_o[VC0]` from 4 to 0 and the TX then stalls), (4) the credit stall (no credit, no
+flit; one credit-return pulse releases exactly ONE flit), (5) the RX line packet whose
+body flits all have bit 41 set (delivered intact, `len_mismatch_o == 0`), (6) a real
+length mismatch (`MSG=DATA` with `LEN=5`): flagged, dropped, not delivered.
+
+#### The mutation check (5 mutants, 5 caught)
+
+`/tmp/opencode/nic_mutations.py` injects five bugs into a COPY of the NIC and re-runs
+the suite; the suite must FAIL against each one.
+
+```
+$ python3 /tmp/opencode/nic_mutations.py
+MUT-A: CAUGHT  | ** TESTS=6 PASS=4 FAIL=2 SKIP=0                                      950.01           0.01      78363.41  ** | AssertionError: the VC0 credit is 4 after 4 flits (want 0)
+MUT-B: CAUGHT  | ** TESTS=6 PASS=5 FAIL=1 SKIP=0                                      980.01           0.01      86701.84  ** | AssertionError: MSG 8 has VC field 0 in its header (want 1)
+MUT-C: CAUGHT  | ** TESTS=6 PASS=5 FAIL=1 SKIP=0                                     3070.01           0.02     134880.96  ** | AssertionError: the length mismatch was not flagged
+MUT-D: CAUGHT  | ** TESTS=6 PASS=2 FAIL=4 SKIP=0                                     8570.01           0.05     163188.31  ** | AssertionError: only 2 flits left (want 1 + 9)
+MUT-E: CAUGHT  | ** TESTS=6 PASS=5 FAIL=1 SKIP=0                                     1120.01           0.01      89312.29  ** | AssertionError: a valid 9-flit DATA tripped the length check
+```
+
+| mutant | the bug | caught by |
+|---|---|---|
+| A | the credit counter never decrements (the NIC over-issues) | T3, T4 |
+| B | the header's VC field is always VC0 (the class mapping is ignored in the header) | T2 |
+| C | the RX length check is removed (a malformed packet is delivered) | T6 |
+| D | every packet is one flit (no body flits) | T1, T2, T3, T4 |
+| E | the Q32 bug at the NIC boundary: a BODY flit is examined as if it were a header | T5 |
+
+(MUT-B was NOT caught by the first version of the suite: it only checked the VC
+SIDEBAND, not the VC field inside the header. The test now checks both, and the suite
+caught it on the next run.)
+
+#### Red-first: the mux T13 against the pre-4.1 mux
+
+The pre-4.1 mux is saved at `/tmp/opencode/intra_tile_mux_pre41.sv` (`git show HEAD:rtl/tile/intra_tile_mux.sv`).
+
+```
+$ cd tb_rtl_evidence/directed_intra_tile_mux
+$ make MUX=/tmp/opencode/intra_tile_mux_pre41.sv
+AssertionError: len_mismatch = 0001 (a well-formed packet must not raise the length flag)
+AssertionError: len_mismatch = 0001: the LEN check ran on a BODY flit (its bit 41 is line data, not framing) - Q32
+** test_intra_tile_mux.test_T2_putm_packet_to_dir                  FAIL         261.00           0.00      90574.02  **
+** test_intra_tile_mux.test_T13_len_mismatch_checks_headers_only   FAIL         261.00           0.00     101903.41  **
+** TESTS=12 PASS=10 FAIL=2 SKIP=0                                              3612.01           0.04      81345.34  **
+```
+
+**Green (the same suite against the fixed mux):**
+
+```
+$ cd tb_rtl_evidence/directed_intra_tile_mux
+$ make
+** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      93131.84  **
+$ make MODULE=test_l1_tile_mux
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      60605.61  **
+$ make MODULE=test_intra_tile_mux_4x4
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46152.62  **
+```
+
+T8 (the negative control) still PASSes: its bad LEN is on a HEADER, so the flag is still
+raised. The `assert_clean` helper now checks `len_mismatch == 0` in the unit bench AND
+in the joint bench (the joint bench's bank stub returns an all-ones line, so every body
+flit has bit 41 set - the exact false positive Q32 filed).
+
+#### The full regression after step 4.1 (22 suites + lint + FROZEN + gate)
+
+`/tmp/opencode/regress_41.sh` (the same script as the step-3.2 one; `rm -rf sim_build`
+before every suite - a stale binary produced a false 11/11 FAIL once already):
+
+```
+===== l1_array (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05      99472.23  **
+===== dir_array (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                            9828.00           0.09     106023.48  **
+===== dir_evict (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                             20797.00           0.25      83827.60  **
+===== intra_tile_mux (12) =====
+                                                        ** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      93131.84  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46152.62  **
+===== l1_tile_mux joint (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      60605.61  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.01     118960.01  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      98309.02  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      98084.61  **
+===== dfw_dup (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.01      92913.72  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1610.00           0.01     126292.91  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.03      76340.56  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      94456.05  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1110.00           0.02      63454.59  **
+===== nic (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01     101420.60  **
+===== tb/directed bank (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      88643.68  **
+===== tb/directed joint_direct (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.11      75871.70  **
+===== tb/directed joint_mem (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                           2380.01           0.03      90325.99  **
+===== smoke test_clocked (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      34697.38  **
+===== smoke test_smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                  1.00           0.00       1028.97  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.03      73746.57  **
+---- (exit 2; the failures above are shown in the suite log)
+AssertionError: NEG1: FWD_GETS present - skip-fault not present
+AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+** test_f1_forward.test_f1_forward_negative_skip_fwd    FAIL         750.00           0.01      96623.34  **
+** test_f1_forward.test_f1_forward_negative_dirty_bit   FAIL         620.00           0.01      90776.36  **
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5810.02           0.08      75708.91  **
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+(`f1_forward`'s two FAILs are the documented negative controls: they assert that an
+injected fault IS present, so they MUST fail against correct RTL.)
+
+#### The NIC's own lint and synthesis build
+
+The NIC is a NEW module, so it is not in `lint/coding_rules.json`'s module list (the
+canonical 25-rule set covers `l1_mesi_ctrl` and `dir_ctrl`; the mux, the bank and the
+adapter are covered by the standalone elaboration checks in `lint/check_rules.py`). The
+NIC is checked with the SAME tools and the SAME flags:
+
+```
+$ verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module nic rtl/pkg/tile_pkg.sv rtl/nic/nic.sv
+%Warning-UNUSEDSIGNAL: rtl/nic/nic.sv:77:67: Bits of function variable are not used: 'f'[63:48,43:0]
+...
+Verilator: Walltime 0.021 s
+$ echo $?
+0
+
+$ iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/nic_syn.vvp rtl/pkg/tile_pkg.sv rtl/nic/nic.sv
+rtl/nic/nic.sv:170: sorry: constant selects in always_* processes are not fully supported ...
+...
+$ echo $?
+0
+```
+
+The only Verilator warning is `UNUSEDSIGNAL` (on the allow-list of the canonical rule
+CR02); the only Icarus output is the pre-existing `sorry:` limitation note, which the
+canonical rule CR03 ignores.
+
+#### The single-driver hand check (the rule Verilator does not catch)
+
+Every signal of `rtl/nic/nic.sv` is driven from exactly one block: `tx_vc` (the class
+arbiter) only from its `always_comb`; `tx_push_flit` only from its `always_comb`;
+`credit` only from the TX `always_ff`; `rx_cnt` / `rx_wr` / `rx_rd` only from the RX
+`always_ff`; `len_mismatch_o` only from the RX `always_ff`; `vc_mismatch_o` only from
+the continuous assignment that ORs the two sticky bits. The TX and the RX state live in
+TWO `always_ff` blocks, but they touch DISJOINT signals (the TX block owns
+`tx_*` + `credit[]`, the RX block owns `rx_*` + `msg_*` + `len_mismatch_o`), so there is
+no two-blocks-one-signal conflict. The mux change adds three continuous assignments
+(`hdr_l1` / `hdr_dir` / `hdr_nic`) and touches no register.
+
+#### What is still open (not fixed this round)
+
+- **Q29's formal assume** - the `assume` about the duplicate DATAFWD is deferred to the
+  college machine; the RTL is the interim reject-with-error (R-B).
+- **Q31** - the count drift in `FINAL_whitepaper_v3.0.md` / `SLICE_16_1.md` (quotes 134/134 vs
+  the gate's 137/137). Owner: the docs agent. **Not touched**: the docs and white-paper files
+  carry another agent's uncommitted work.
+- **The single-transient FSM** - the directory still serves one line at a time; a request for
+  another line costs a slot-load cycle. A line that is not tracked and has no free slot pays
+  the full eviction. This is a throughput limit, not a correctness one.
+- **F8 weaknesses 5-9** - one round-robin pointer per lane, 432 flits of storage, no formal
+  runs, the joint bench uses a bank stub, the 4x4 build is simulation-only.
+- **The `dir_ctrl` array is not yet in the formal harness** - `tb_rtl_evidence/sby_k64/` and
+  `college_formal/` still bind the pre-3.2 port list (they compile the old `dir_ctrl.sv`
+  copy). The formal harness update is step 5.2 (no formal run in this round).
+- **The NIC is not yet wired into a tile** - `rtl/tile/cpu_tile.sv` (step 4.3) does not exist
+  yet, so the NIC is exercised by its own directed suite only.
+- **The owner-GETS path leaves a stale UNBLOCK in the directory mailbox** (the DIR_E case does
+  not pop it), which wedges the directory FSM. Pre-existing, not introduced by 3.2 or 4.1.
+
+Step 3.1 accepted by supervisor 2026-12-04.
+
+Holding for supervisor release of step 4.1.

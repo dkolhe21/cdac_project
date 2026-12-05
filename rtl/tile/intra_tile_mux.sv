@@ -25,7 +25,8 @@
 //
 // Sticky flags: ovf_l1 / ovf_dir / ovf_nic (a source FIFO was full) and
 // len_mismatch (HDR_LEN != msg_to_len(type)). The mux flags, it never
-// repairs.
+// repairs. The length check applies to packet HEADERS only (Q32): a body
+// flit carries raw line data, so its bit 41 is data, not framing.
 //
 // Directory metering: dir_ctrl has no ready and does not export a per-VC
 // ready, so the mux counts the messages it has handed over and stops a lane
@@ -120,6 +121,17 @@ module intra_tile_mux import tile_pkg::*; #(
     logic [1:0] sel_dir_vc, sel_nic_vc, sel_l1_vc;
     logic [1:0] sel_dir_src, sel_nic_src, sel_l1_src;
     logic [FLIT_W-1:0] sel_dir_flit, sel_nic_flit, sel_l1_flit;
+
+    // A packet HEADER is the first flit of a packet: no packet from that
+    // source is in flight and the flit carries the HEAD bit. A BODY flit is
+    // raw line data (WP §3.8): its bit 41 is DATA, not framing, so the
+    // length check must not read it (Q32). The mux already tracks "a packet
+    // is being received" per source (src_active), so this is the same
+    // predicate the queue uses to mark a packet start (q_start).
+    logic hdr_l1, hdr_dir, hdr_nic;
+    assign hdr_l1  = !src_active[MSRC_L1]  && l1_req_flit[HDR_HEAD];
+    assign hdr_dir = !src_active[MSRC_DIR] && dir_rsp_flit[HDR_HEAD];
+    assign hdr_nic = !src_active[MSRC_NIC] && nic_rsp_flit[HDR_HEAD];
 
     logic push_l1, push_dir, push_nic;
     logic pop_dir, pop_nic, pop_l1;
@@ -320,11 +332,11 @@ module intra_tile_mux import tile_pkg::*; #(
             if (l1_req_valid && !push_l1)  ovf_l1_q[lane_l1]  <= 1'b1;
             if (dir_rsp_valid && !push_dir) ovf_dir_q[lane_dir] <= 1'b1;
             if (nic_rsp_valid && !push_nic) ovf_nic_q[lane_nic] <= 1'b1;
-            if (push_l1  && l1_req_flit[HDR_HEAD]  && len_bad(l1_req_flit))
+            if (push_l1  && hdr_l1  && len_bad(l1_req_flit))
                 len_mismatch_q[lane_l1] <= 1'b1;
-            if (push_dir && dir_rsp_flit[HDR_HEAD] && len_bad(dir_rsp_flit))
+            if (push_dir && hdr_dir && len_bad(dir_rsp_flit))
                 len_mismatch_q[lane_dir] <= 1'b1;
-            if (push_nic && nic_rsp_flit[HDR_HEAD] && len_bad(nic_rsp_flit))
+            if (push_nic && hdr_nic && len_bad(nic_rsp_flit))
                 len_mismatch_q[lane_nic] <= 1'b1;
 
             // ---- input latching: the lane of a packet is fixed by its HEAD --

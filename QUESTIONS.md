@@ -1163,5 +1163,13 @@ every test.
 option 2 for the current round (what step 3.1.3 did — the `ovf_*` half is implemented and
 the `len_mismatch` half is documented as unsatisfiable).
 
-**Status:** OPEN — filed by the step 3.1.3 worker; no RTL change made.
+**Status:** RESOLVED in step 4.1 — option 1 was taken (the length check applies to packet
+HEADERS only). The RTL change is `rtl/tile/intra_tile_mux.sv`: three new header predicates
+(`hdr_l1` / `hdr_dir` / `hdr_nic` = `!src_active[MSRC_X] && flit[HDR_HEAD]`) gate the three
+sticky-flag writes. The mux already tracked "a packet is being received" per source
+(`src_active`), so this is the same predicate the queue uses for `q_start` — no new state.
+T13 is the red-first test (a body flit crafted to be a false positive: bit 41 set, MSG=PUTM,
+LEN=1); it failed against the pre-4.1 mux and passes now. T8 (the negative control) still
+passes: its bad LEN is on a header. The F5/Q30 invariant `len_mismatch == 0` is now
+satisfiable and is asserted in both the unit bench and the joint bench.
 
