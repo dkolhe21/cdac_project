@@ -344,7 +344,6 @@ module dir_ctrl import tile_pkg::*; #(
     end
     // ---- DIR_MEM_WAIT: fill from bank, DATA, then UNBLOCK exit ----
     else if (state == DIR_MEM_WAIT) begin
-      pop = 1'b1;  // drain any message at head of selected VC
       if (phase == 2'd0) begin
         bank_req_valid  = 1'b1;
         bank_req_addr   = dline;
@@ -369,7 +368,6 @@ module dir_ctrl import tile_pkg::*; #(
     end
     // ---- DIR_INV_WAIT: INV sweep, INVACK collection, exclusive DATA ----
     else if (state == DIR_INV_WAIT) begin
-      pop = 1'b1;  // drain any message at head of selected VC
       if (inv_mask != 0) begin
         send(MSG_INV, low_tile(inv_mask), dline, '0, 1'b0, 1'b0);
         inv_mask_d = inv_mask & (inv_mask - 1);
@@ -404,7 +402,6 @@ module dir_ctrl import tile_pkg::*; #(
     end
     // ---- DIR_FWD_WAIT: absorb DATAFWD/PUTM/PUTS, await UNBLOCK ----
     else if (state == DIR_FWD_WAIT) begin
-      pop = 1'b1;  // drain any message at head of selected VC
       // bank-read fallback after the owner released cleanly (PUTS row 1049)
       if (phase == 2'd1 && bank_rsp_valid && !data_sent) begin
         send(MSG_DATA, req_tile, dline, bank_rsp_rdata, 1'b0,
@@ -497,7 +494,6 @@ module dir_ctrl import tile_pkg::*; #(
     end
     // ---- DIR_EVICT: resolve the victim, then return to the pending fill ----
     else if (state == DIR_EVICT) begin
-      pop = 1'b1;  // drain any message at head of selected VC
       case (evict_sub)
         EVICT_NONE: begin
           valid_d      = 1'b0;          // B10: the only place Valid is cleared
@@ -691,14 +687,11 @@ module dir_ctrl import tile_pkg::*; #(
           end else if (h_msg == MSG_PUTS) begin
             sharers_d = sharers & ~(1 << h_src);
             if ((sharers & ~(1 << h_src)) == 0) state_d = DIR_I;
-          end else if (h_msg == MSG_UNBLOCK) begin
-            pop = 1'b1;  // drain stale UNBLOCK without side-effects
           end
-          // INVACK: stale, no-op
+          // INVACK / UNBLOCK: stale, no-op
         end
 
         DIR_E: begin
-          pop = 1'b1;  // drain any message at head of selected VC
           if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
             pop = 1'b1;
             touch = 1'b1;
@@ -750,10 +743,8 @@ module dir_ctrl import tile_pkg::*; #(
               line_dirty_d = 1'b1;
               // valid_d NOT cleared: line stays resident (B10). Valid := 0 only on DIR_EVICT.
             end
-          end else if (h_msg == MSG_UNBLOCK) begin
-            pop = 1'b1;  // drain stale UNBLOCK without side-effects
           end
-          // INVACK: stale, no-op
+          // INVACK / UNBLOCK: stale, no-op
         end
 
         DIR_M: begin
