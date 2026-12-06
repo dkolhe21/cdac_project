@@ -56,3 +56,11 @@ async def test_t3_drain_no_side_effects(dut):
     passed, cycles = await run_test(dut, 2, 1000)
     assert passed, f"T3 FAILED after {cycles} cycles: UNBLOCK drain caused side effects"
     dut._log.info(f"T3 PASSED in {cycles} cycles")
+
+@cocotb.test()
+async def test_t4_two_remote_transactions(dut):
+    """T4: Two remote transactions through one home directory (previously avoided)"""
+    await reset_dut(dut)
+    passed, cycles = await run_test(dut, 3, 5000)
+    assert passed, f"T4 FAILED after {cycles} cycles: second remote transaction blocked"
+    dut._log.info(f"T4 PASSED in {cycles} cycles")

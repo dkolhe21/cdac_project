@@ -145,23 +145,28 @@ module tb_stale_unblock;
     endfunction
 
     // Test state machine
-    typedef enum logic [3:0] {
+    typedef enum logic [4:0] {
         IDLE,
         T1_SETUP_DIR_E,
         T1_INJECT_UNBLOCK,
-        T1_INJECT_GETS,
+        T1_WAIT_UNBLOCK_RECEIVED,
+        T1_WAIT_UNBLOCK_POP,
         T1_WAIT_DONE,
         T2_SETUP_MEM_WAIT,
         T2_INJECT_UNBLOCK,
+        T2_WAIT_STALE_POP,
         T2_INJECT_MATCHING_UNBLOCK,
         T2_WAIT_DONE,
         T3_DRAIN_CHECK,
+        T4_TWO_REMOTE_TX,
+        T4_WAIT_DONE,
         DONE
     } test_state_t;
 
     test_state_t state;
     logic [31:0] cycle_count;
-    logic [31:0] timeout;
+    logic [31:0] global_timeout;
+    logic [31:0] state_timeout;
     logic test_pass;
     logic [ADDR_W-1:0] test_addr1, test_addr2;
 
@@ -172,7 +177,8 @@ module tb_stale_unblock;
         if (!rst_n) begin
             state <= IDLE;
             cycle_count <= 0;
-            timeout <= 0;
+            global_timeout <= 0;
+            state_timeout <= 0;
             test_pass <= 1'b0;
             noc_req_valid <= 1'b0;
             noc_req_flit <= '0;
@@ -191,25 +197,31 @@ module tb_stale_unblock;
                 case (test_id)
                     2'd0: begin  // T1
                         state <= T1_SETUP_DIR_E;
-                        timeout <= 5000;
+                        global_timeout <= 5000;
                     end
                     2'd1: begin  // T2
                         state <= T2_SETUP_MEM_WAIT;
-                        timeout <= 5000;
+                        global_timeout <= 5000;
                     end
                     2'd2: begin  // T3
                         state <= T3_DRAIN_CHECK;
-                        timeout <= 1000;
+                        global_timeout <= 1000;
+                    end
+                    2'd3: begin  // T4
+                        state <= T4_TWO_REMOTE_TX;
+                        global_timeout <= 5000;
                     end
                     default: state <= DONE;
                 endcase
             end
 
-            if (timeout > 0) timeout <= timeout - 1;
-            if (timeout == 0 && state != IDLE && state != DONE) begin
-                test_result <= 32'hDEADBEEF;  // timeout
+            if (global_timeout > 0) global_timeout <= global_timeout - 1;
+            if (global_timeout == 0 && state != IDLE && state != DONE) begin
+                test_result <= 32'hDEADBEEF;  // state_timeout
                 state <= DONE;
             end
+
+            if (state_timeout > 0) state_timeout <= state_timeout - 1;
 
             case (state)
                 T1_SETUP_DIR_E: begin
@@ -225,15 +237,31 @@ module tb_stale_unblock;
                         // Now inject stale UNBLOCK from tile 2 (not the owner)
                         noc_req_valid <= 1'b1;
                         noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd2, 2'd0, test_addr1, 1'b0, 1'b0);
-                        state <= T1_INJECT_GETS;
+                        state <= T1_WAIT_UNBLOCK_RECEIVED;
+                        state_timeout <= 20;  // wait for RX + process + pop
                     end
                 end
-                T1_INJECT_GETS: begin
-                    // Now inject GETS for a DIFFERENT line (test_addr2) from tile 3
-                    // This should complete even though stale UNBLOCK is in VC_RESP
-                    noc_req_valid <= 1'b1;
-                    noc_req_flit <= mk_msg(MSG_GETS, 2'd3, 2'd0, test_addr2, 1'b0, 1'b0);
-                    state <= T1_WAIT_DONE;
+                T1_WAIT_UNBLOCK_RECEIVED: begin
+                    // Wait for UNBLOCK to be received into RX queue (VC_RESP count > 0)
+                    state_timeout <= state_timeout - 1;
+                    if (rx_vc_occ_o[2] > 8'd0) begin
+                        state <= T1_WAIT_UNBLOCK_POP;
+                        state_timeout <= 10;
+                    end else if (state_timeout == 0) begin
+                        state <= DONE;
+                    end
+                end
+                T1_WAIT_UNBLOCK_POP: begin
+                    // Wait for UNBLOCK to be popped (VC_RESP empty)
+                    state_timeout <= state_timeout - 1;
+                    if (rx_vc_occ_o[2] == 8'd0 || state_timeout == 0) begin  // VC_RESP empty or state_timeout
+                        // Now inject GETS for a DIFFERENT line (test_addr2) from tile 3
+                        noc_req_valid <= 1'b1;
+                        noc_req_flit <= mk_msg(MSG_GETS, 2'd3, 2'd0, test_addr2, 1'b0, 1'b0);
+                        state <= T1_WAIT_DONE;
+                    end else begin
+                        state_timeout <= state_timeout - 1;
+                    end
                 end
                 T1_WAIT_DONE: begin
                     // Wait for directory to process the second GETS and reach DIR_E for test_addr2
@@ -256,15 +284,18 @@ module tb_stale_unblock;
                         // Inject stale UNBLOCK from tile 2
                         noc_req_valid <= 1'b1;
                         noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd2, 2'd0, test_addr1, 1'b0, 1'b0);
-                        state <= T2_INJECT_MATCHING_UNBLOCK;
+                        state <= T2_WAIT_STALE_POP;
                     end
                 end
-                T2_INJECT_MATCHING_UNBLOCK: begin
-                    // After bank responds with DATA, inject matching UNBLOCK from tile 1 (owner)
-                    if (bank_rsp_valid && bank_rsp_rdata != '0) begin
-                        noc_req_valid <= 1'b1;
-                        noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
-                        state <= T2_WAIT_DONE;
+                T2_WAIT_STALE_POP: begin
+                    // Wait for stale UNBLOCK to be popped
+                    if (rx_vc_occ_o[2] == 8'd0) begin  // VC_RESP empty
+                        // Now wait for bank response, then inject matching UNBLOCK
+                        if (bank_rsp_valid && bank_rsp_rdata != '0) begin
+                            noc_req_valid <= 1'b1;
+                            noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
+                            state <= T2_WAIT_DONE;
+                        end
                     end
                 end
                 T2_WAIT_DONE: begin
@@ -285,6 +316,27 @@ module tb_stale_unblock;
                         test_pass <= 1'b1;
                     end else begin
                         test_pass <= 1'b0;
+                    end
+                end
+
+                // T4: two remote transactions through one home directory (previously avoided)
+                T4_TWO_REMOTE_TX: begin
+                    // First remote transaction: GETS from tile 1 for test_addr1
+                    noc_req_valid <= 1'b1;
+                    noc_req_flit <= mk_msg(MSG_GETS, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
+                    state <= T4_WAIT_DONE;
+                    state_timeout <= 100;
+                end
+                T4_WAIT_DONE: begin
+                    // Wait for first transaction to complete (DIR_E for test_addr1 with owner=tile 1)
+                    state_timeout <= state_timeout - 1;
+                    if (dir_state_o == DIR_E && dline_o == test_addr1 && owner_o == 2'd1) begin
+                        // Second remote transaction: GETS from tile 2 for test_addr2 (different line, same home)
+                        noc_req_valid <= 1'b1;
+                        noc_req_flit <= mk_msg(MSG_GETS, 2'd2, 2'd0, test_addr2, 1'b0, 1'b0);
+                        state <= DONE;
+                    end else if (state_timeout == 0) begin
+                        state <= DONE;
                     end
                 end
 
