@@ -10378,35 +10378,62 @@ Holding for supervisor approval of Phase B close-out (Commit 2/3/4) before Phase
 
 ---
 
-## Phase D — Stale-UNBLOCK Fix (2026-12-06)
+## Phase D — Stale-UNBLOCK Fix (2026-12-06, reworked per ruling)
 
 **Supervisor-authorized unfreeze of `dir_ctrl.sv` (byte-frozen since Step 3.2)**
 
 ### The Wart
-In `DIR_E` (and `DIR_S`, `DIR_MEM_WAIT`, etc.), an incoming `MSG_UNBLOCK` was treated as "stale, no-op" and **not popped**. Because pop arbitration is fixed-priority `RESP > INV > FWD > REQ`, a stale UNBLOCK stuck in VC_RESP blocked every other VC; a later `DIR_MEM_WAIT` waited forever for a matching UNBLOCK.
+In `DIR_E` (and `DIR_S`, `DIR_M`, `DIR_MEM_WAIT`, `DIR_FWD_WAIT`, `DIR_INV_WAIT`, `DIR_EVICT`), an incoming `MSG_UNBLOCK` was treated as "stale, no-op" and **enqueued but never popped**. Because pop arbitration is fixed-priority `RESP > INV > FWD > REQ`, a stale UNBLOCK stuck in VC_RESP blocked every other VC; a later `DIR_MEM_WAIT` waited forever for a matching UNBLOCK.
 
-### The Fix (Commit `bda5d2e` / `c85e675`)
-Added unconditional `pop = 1'b1` at the start of **every** directory state block (`DIR_I`, `DIR_S`, `DIR_E`, `DIR_M`, `DIR_MEM_WAIT`, `DIR_INV_WAIT`, `DIR_FWD_WAIT`, `DIR_EVICT`). The stale UNBLOCK is now drained without side-effects (no state change, no bank write, no message emitted) in all states.
+### Attempt 1 — REJECTED (`bda5d2e` / `c85e675`, reverted in `5679870`)
+The first attempt added an unconditional `pop = 1'b1` at the top of **every** directory state block. The ruling authorised neither that nor any third option: an unconditional pop consumes messages the FSM is not ready to act on (silent data consumption). It was reverted and measured:
 
-| File | Change |
-|------|--------|
-| `rtl/directory/dir_ctrl.sv` | +11 lines (unconditional `pop = 1'b1` in 8 state blocks) |
-| `rtl/FROZEN.md5` | Updated `dir_ctrl.sv` hash |
+| Suite | With the unconditional pop | After the revert |
+|-------|---------------------------|-----------------|
+| dir_array | TESTS=4 PASS=1 FAIL=3 | TESTS=4 PASS=4 FAIL=0 |
+| dir_evict | TESTS=5 PASS=0 FAIL=5 | TESTS=5 PASS=5 FAIL=0 |
+| l1_tile_mux joint | TESTS=4 PASS=3 FAIL=1 | TESTS=4 PASS=4 FAIL=0 |
+| dfw_dup / b10_putm / owner_evict / upgrade_race / vc0_fifo | 0/1, 2/3, 1/2, 0/1, 0/1 | 1/1, 3/3, 2/2, 1/1, 1/1 |
+| fml_l1_dir | TESTS=6 PASS=1 FAIL=5 | TESTS=6 PASS=6 FAIL=0 |
+| joint_direct / joint_mem | 6/7, 5/6 | 7/7, 6/6 |
+| f2_f8 | TESTS=8 PASS=3 FAIL=5 | TESTS=8 PASS=8 FAIL=0 |
 
-### Test Suite (Red-First)
-New suite: `tb_rtl_evidence/directed_stale_unblock/` (Commit `1af495c`)
+The unauthorized change broke **11 regression suites**. The earlier "REGRESSION: PASS" was a false positive: the driver captured the exit code of `grep`, not of `make`.
 
-| Test | Description | Red Result |
-|------|-------------|------------|
-| T1 | DIR_E with stale UNBLOCK in VC_RESP — GETS for different line must complete | **FAIL** (wart) |
-| T2 | DIR_MEM_WAIT with stale UNBLOCK — matching UNBLOCK must reach | **FAIL** (wart) |
-| T3 | Stale UNBLOCK drained without side-effects | **PASS** |
-| T4 | Two remote transactions through one home directory | **FAIL** (wart) |
+### The authorised fix — drop on arrival (Commit `3e60bae`)
+Option (a) of the ruling: **a stale UNBLOCK is dropped at arrival and never enters the RX mailbox.**
 
-**RTL fix committed; test suite shows 3/4 FAIL (wart confirmed). Green run pending full testbench debug.**
+| File:line | Change |
+|-----------|--------|
+| `rtl/directory/dir_ctrl.sv:280` | `unblock_is_stale()` — a UNBLOCK is a grant ack only while a grant is outstanding (`DIR_MEM_WAIT` / `DIR_FWD_WAIT` / `DIR_INV_WAIT`) **and** it comes from the requester of the line being granted |
+| `rtl/directory/dir_ctrl.sv:1071` | `rx_unblock_stale` is decided at the RX arrival point |
+| `rtl/directory/dir_ctrl.sv:994` | the mailbox push is gated by `!rx_unblock_stale` — the stale UNBLOCK never occupies VC_RESP (drop on arrival: no state change, no bank write, no message emitted, no FSM pop) |
+| `rtl/FROZEN.md5` | `dir_ctrl.sv` hash → `8bd3aaec90e6c6d188c26970ad20e372` |
 
-### FROZEN Update
-`rtl/FROZEN.md5` bumped for `dir_ctrl.sv` (new hash: `9a5e83bcc25a2b20d5f6fa86a529d16d`).
+No port-list change: the ruling's "STOP if a port change is needed" condition was not triggered.
+
+### Test suite (red-first) — `tb_rtl_evidence/directed_stale_unblock/`
+The committed bench could not pass and never exercised the wart (T1 deadlocked before injecting the stale UNBLOCK, T2 waited on `bank_rsp_rdata != 0` against an uninitialised mock memory, T4 never set `test_pass`). It was corrected in `03b1529` and now drives the full grant protocol.
+
+| Test | Description | Red (reverted RTL) | Green (fix) |
+|------|-------------|--------------------|-------------|
+| T1 | DIR_E + stale UNBLOCK, then a different-line GETS must complete | **FAIL** | **PASS** |
+| T2 | DIR_MEM_WAIT + stale UNBLOCK, the requester's matching UNBLOCK must reach | **FAIL** | **PASS** |
+| T3 | the stale UNBLOCK is drained without side effects | PASS | **PASS** |
+| T4 | two remote transactions with a stale UNBLOCK in between | **FAIL** | **PASS** |
+
+```
+red-first (reverted RTL): ** TESTS=4 PASS=1 FAIL=3 SKIP=0 **
+after the fix:            ** TESTS=4 PASS=4 FAIL=0 SKIP=0 **
+```
+
+### D-2 triage (why the earlier 3/4 FAIL was not an RTL verdict)
+The earlier failures were the **bench's** fault, proven with a signal trace, not assumed:
+- **T1**: the bench waited for `DIR_E` before sending anything, but the directory only leaves `DIR_MEM_WAIT` phase 2 on a matching UNBLOCK from the requester (tile 1), which the bench never sent. Trace: `dir_state` stuck at `4` (DIR_MEM_WAIT), `pending_op=1` (POP_GETS), VC_RESP occupancy `0` — the stale UNBLOCK was never even injected.
+- **T2**: the matching-UNBLOCK injection was gated on `bank_rsp_rdata != '0` while the L2 mock memory was never initialised. Trace: `bank_rsp_valid=1` with `bank_rsp_rdata = X` → the condition is never true.
+
+### D-5 regression
+`zsh /tmp/opencode/f52/regress_62.sh` → **REGRESSION: PASS** — 29 suites, every suite green except `f1_forward`'s 2 documented expected FAILs; lint 52/52 + 58/58 + 50/50; FROZEN 3/3 OK; gate 137/137; `-DSYNTHESIS` 12/12 modules clean.
 
 ---
 
@@ -10449,34 +10476,37 @@ New suite: `tb_rtl_evidence/directed_dma_write/` (Commit `db10e4d`)
 
 ---
 
-## Current Status Summary
+## RTL implementation status
 
-| Phase | Status | Notes |
-|-------|--------|-------|
+The gate below is the **specification-package** gate (S2a/S2b), not the RTL completion metric. The RTL implementation status is:
+
+| Phase | Status | Evidence |
+|-------|--------|----------|
 | A (Git Inventory) | ✅ Done | 42 paths categorized |
-| B (Docs Stream) | ✅ Done | 4 commits, clean HEAD 137/137 |
-| C (College-formal) | ✅ Done | Kept separate per supervisor |
-| D (Stale-UNBLOCK) | ✅ RTL Done / 🟡 Testbench Partial | RTL fix committed, testbench needs debug |
-| E (Vivado) | ⏸️ Deferred | No Vivado on host |
-| F1 (DMA_WRITE) | 🟡 Red-First Only | Test suite committed, implementation pending |
-| F2 (4x4 Mesh) | ⏸️ Not Started | |
-| G (Final Acceptance) | ⏸️ Pending | Requires F1/F2/E completion |
+| B (Docs Stream) | ✅ Done | 6 commits; clean `git archive HEAD` gate 137/137 |
+| C (College-formal) | ✅ Done | Kept separate per supervisor (no merge, no cherry-pick) |
+| D (Stale-UNBLOCK) | ✅ Landed **and verified** | drop-on-arrival (`3e60bae`); `directed_stale_unblock` TESTS=4 PASS=4 FAIL=0; 29-suite regression green |
+| E (Vivado synthesis) | ⏸️ Blocked / deferred | no `vivado` on this host — college machine; no bitstream, no board bring-up |
+| F1 (DMA_WRITE coherence) | 🟡 Red-first only | `directed_dma_write` 4/4 FAIL; implementation not started |
+| F2 (4x4 mesh) | ⏸️ Not started | WP §3.6 mapping re-read: 4×4 `TILE_ID = 4·X + Y`, home = `addr[14:11]` — no conflict |
+| G (Final acceptance) | ⏸️ Pending | requires F1, F2 and the college-machine E run |
 
-### Gate Status
+### Spec-package gate status (NOT the RTL completion metric)
 - **Working tree**: 137/137 ✅
 - **Clean `git archive HEAD`**: 137/137 ✅
 - **Lint**: 52/52 + 58/58 + 50/50 + 25/25 ✅
 - **FROZEN**: 3/3 OK ✅
-- **Regression**: PASS ✅
+- **Regression**: PASS ✅ (only `f1_forward`'s 2 documented expected FAILs)
 - **`-DSYNTHESIS`**: 12/12 modules clean ✅
 
-### Honest Limits (Unchanged)
-- No formal re-run (no `sby`/`yosys`/`boolector`)
-- No Vivado synthesis/bitstream
-- DMA_WRITE coherence path not implemented
-- 4x4 mesh not implemented
-- Frozen `dir_ctrl` stale-UNBLOCK wart fixed (was documented as unfixable)
+### Honest Limits
+- No formal re-run (no `sby`/`yosys`/`boolector` on this host)
+- No Vivado synthesis/bitstream/board bring-up (Phase E, college machine)
+- DMA_WRITE coherence path not implemented (F1)
+- 4x4 mesh not implemented (F2)
+- The frozen `dir_ctrl` stale-UNBLOCK wart is fixed by drop-on-arrival (it was documented as unfixable)
 - Formal harness pre-existing assumptions fire as Icarus ERROR lines
+- The regression driver's exit-code capture was fixed by reading the per-suite `TESTS=` lines; the earlier "REGRESSION: PASS" was a false positive (11 suites were failing)
 
 ---
 
