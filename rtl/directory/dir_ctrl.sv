@@ -167,6 +167,7 @@ module dir_ctrl import tile_pkg::*; #(
   logic rx_hdr_we, rx_hdr_excl;
   logic [LINE_BITS-1:0] rx_data;
   logic rx_publish;
+  logic rx_unblock_stale;   // the arriving UNBLOCK cannot be a grant ack
 
   // ── Q29 ruling (R-B): reject a duplicate DATAFWD ─────────────────────────
   // At most one DATAFWD may be in flight per line per requester. The guard
@@ -267,6 +268,21 @@ module dir_ctrl import tile_pkg::*; #(
   function automatic logic line_scoped(input logic [3:0] m);
     line_scoped = (m == MSG_GETS) || (m == MSG_GETM) ||
                   (m == MSG_PUTS) || (m == MSG_PUTM);
+  endfunction
+
+  // ── D-rework: a UNBLOCK is a grant ack only while a grant is outstanding ──
+  // The directory consumes a UNBLOCK in exactly three states (DIR_MEM_WAIT,
+  // DIR_INV_WAIT, DIR_FWD_WAIT) and only from the requester of the line it is
+  // granting. Every other UNBLOCK is stale. Enqueueing a stale UNBLOCK put it
+  // at the head of VC_RESP, and because the pop arbitration is fixed-priority
+  // (RESP > INV > FWD > REQ, §3.5) it starved every other VC. A stale UNBLOCK
+  // is therefore DROPPED ON ARRIVAL and never enters the mailbox.
+  function automatic logic unblock_is_stale(
+      input logic [TILE_ID_W-1:0] src, input logic [ADDR_W-1:0] addr);
+    logic grant_pending;
+    grant_pending = (state == DIR_MEM_WAIT) || (state == DIR_FWD_WAIT) ||
+                    (state == DIR_INV_WAIT);
+    unblock_is_stale = !grant_pending || (src != req_tile) || (addr != dline);
   endfunction
 
   // ── FSM + issue + bank control (comb) ─────────────────────────────────────
@@ -975,14 +991,17 @@ module dir_ctrl import tile_pkg::*; #(
             rx_hdr_we   <= noc_req_flit[HDR_WE];
             rx_hdr_excl <= noc_req_flit[HDR_EXCL];
             if (noc_req_flit[HDR_LEN_HI:HDR_LEN_LO] == 6'd1) begin
-              rxq_msg[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_MSG_HI:HDR_MSG_LO];
-              rxq_src[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_SRC_LO +: TILE_ID_W];
-              rxq_addr[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_ADDR_HI:HDR_ADDR_LO];
-              rxq_we[rx_push_vc][rxq_wr[rx_push_vc]]   <= noc_req_flit[HDR_WE];
-              rxq_excl[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_EXCL];
-              rxq_data[rx_push_vc][rxq_wr[rx_push_vc]] <= '0;
-              rxq_wr[rx_push_vc] <= rxq_wr[rx_push_vc] + 1'b1;
-              if (rxq_cnt[rx_push_vc] >= 3'd4) rx_oflow_o <= 1'b1;
+              if (!rx_unblock_stale) begin
+                rxq_msg[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_MSG_HI:HDR_MSG_LO];
+                rxq_src[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_SRC_LO +: TILE_ID_W];
+                rxq_addr[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_ADDR_HI:HDR_ADDR_LO];
+                rxq_we[rx_push_vc][rxq_wr[rx_push_vc]]   <= noc_req_flit[HDR_WE];
+                rxq_excl[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_EXCL];
+                rxq_data[rx_push_vc][rxq_wr[rx_push_vc]] <= '0;
+                rxq_wr[rx_push_vc] <= rxq_wr[rx_push_vc] + 1'b1;
+                if (rxq_cnt[rx_push_vc] >= 3'd4) rx_oflow_o <= 1'b1;
+              end
+              // a stale UNBLOCK is dropped on arrival: it is never enqueued
             end else begin
               rx_active <= 1'b1;
               rx_flt    <= 4'd1;
@@ -1043,13 +1062,20 @@ module dir_ctrl import tile_pkg::*; #(
 
   // ── RX publish detector + push-VC classification ──────────────────────────
   always_comb begin
-    rx_publish = 1'b0;
-    rx_push_vc = VC_REQ;
+    rx_publish       = 1'b0;
+    rx_push_vc       = VC_REQ;
+    rx_unblock_stale = 1'b0;
     if (noc_req_valid) begin
       if (!rx_active) begin
-        rx_publish = noc_req_flit[HDR_HEAD] &&
-                     (noc_req_flit[HDR_LEN_HI:HDR_LEN_LO] == 6'd1);
         rx_push_vc = msg_to_vc(msg_type_t'(noc_req_flit[HDR_MSG_HI:HDR_MSG_LO]));
+        rx_unblock_stale = noc_req_flit[HDR_HEAD] &&
+                           (noc_req_flit[HDR_LEN_HI:HDR_LEN_LO] == 6'd1) &&
+                           (msg_type_t'(noc_req_flit[HDR_MSG_HI:HDR_MSG_LO]) == MSG_UNBLOCK) &&
+                           unblock_is_stale(noc_req_flit[HDR_SRC_LO +: TILE_ID_W],
+                                            noc_req_flit[HDR_ADDR_HI:HDR_ADDR_LO]);
+        rx_publish = noc_req_flit[HDR_HEAD] &&
+                     (noc_req_flit[HDR_LEN_HI:HDR_LEN_LO] == 6'd1) &&
+                     !rx_unblock_stale;
       end else begin
         rx_publish = (rx_flt == 4'd8);
         rx_push_vc = msg_to_vc(rx_hdr_msg);
