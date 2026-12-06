@@ -55,6 +55,7 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 46 | The step-6.1 acceptance: the full regression (28 suites, the new fpga_top and dma_4x4 suites among them) + lint (52/52 verilator, 58/58 full, 50/50 standalone for the two new modules) + FROZEN (3/3) + the gate (137/137) + the hourly RAM entry ; **no synthesis, no bitstream**: there is no `vivado` on this host, so the XDC files are checked by their text only | Done (the FPGA image is **not** built - no `vivado` on this host) | `/tmp/opencode/f52/regress_61.sh` (the 28 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/f52/lint_new61.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 50/50 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; RAM: `2026-12-06 14:56:17 | step 6.1 round: ...` ; every suite's `TESTS=` line is in the Step 6.1 section below |
 | 47 | Step 6.2: the DMA device tile's **engine core** - `rtl/dma/dma_tile.sv` (new): the two-channel line-granular copy engine over an explicit request/ack port, its memory-mapped register file (per channel: `SRC_LO` 0x00, `DST_LO` 0x04, `LEN` 0x08, `CTRL` 0x0C, `STATUS` 0x10, `COUNT` 0x14; channel 1 at +0x20) and the **B4 gate**: `DMA_EN = 0` leaves the data path completely inactive (no `rd_valid`, no `wr_valid`) while the registers still answer reads, and `DMA_EN = 1` with `TILE_COUNT_P != 16` (the 2x2 misuse) fires `A_B4_NO_DMA_2X2` once and keeps the data path unreachable even when the registers are driven and the channel is started ; `LEN` is a BYTE length and the baseline is 64 bytes = one cache line (the 9 of WP §3.8 is the PACKET flit count, not the register value) and a LEN that is not 64 sets `STATUS.error` and aborts the channel ; the NoC / coherence wrapper (WP §3.11's `DMA_WRITE` as a GETM, `DMA_ACK`, a DMA L1-lite) is explicitly **out of scope** for this step (the module header says so) ; the new suite `tb_rtl_evidence/directed_dma_4x4/` (3 tests: the single-line copy, the two channels at once, the B4 gate), red-first 3/3 FAIL against the stub and 2/3 (the gate test alone) against the pre-gate engine, then 3/3 PASS; 6 mutation probes, 6 caught | Done | `make -C tb_rtl_evidence/directed_dma_4x4 DMA_TILE=/tmp/opencode/f52/dma_tile_stub_pre62.sv` (red-first A) ; `make -C tb_rtl_evidence/directed_dma_4x4 DMA_TILE=/tmp/opencode/f52/dma_tile_pre_gate62.sv` (red-first B) ; `make -C tb_rtl_evidence/directed_dma_4x4` (green) ; `python3 /tmp/opencode/f52/mut62.py` ; `python3 /tmp/opencode/f52/lint_new62.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module dma_tile rtl/pkg/tile_pkg.sv rtl/l2/l2_bank.sv rtl/dma/dma_tile.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/f52/dma_tile_syn.vvp rtl/pkg/tile_pkg.sv rtl/l2/l2_bank.sv rtl/dma/dma_tile.sv` | RED-A (the stub): `** TESTS=3 PASS=0 FAIL=3 SKIP=0                            4250.01           0.06      75599.39  **` ; RED-B (the pre-gate engine): `** TESTS=3 PASS=2 FAIL=1 SKIP=0                             460.01           0.02      29919.12  **` (the gate test alone) ; GREEN: `** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1820.01           0.02     117696.96  **` ; MUTATIONS: `MUTATIONS: 6/6 caught` ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed` ; VERILATOR: `exit 0`, only the allow-listed `UNUSEDSIGNAL` / `UNUSEDPARAM` ; SYNTH: `iverilog -DSYNTHESIS rc=0` ; the full blocks are in the Step 6.2 section below |
 | 48 | The step-6.2 acceptance: the full regression (28 suites, the DMA suite among them) + lint (52/52 verilator, 58/58 full, 25/25 standalone for the DMA engine) + FROZEN (3/3) + the gate (137/137) + the hourly RAM entry | Done | `/tmp/opencode/f52/regress_61.sh` (the 28 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/f52/lint_new62.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; RAM: `2026-12-06 15:11:09 | step 6.2 round: ...` ; every suite's `TESTS=` line is in the Step 6.2 section below |
+| 49 | FINAL ACCEPTANCE: the whole RTL pass (steps 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 6.1, 6.2) - the full regression (28 suites + the 20 mutation probes) + lint (52/52 verilator, 58/58 full, 50/50 standalone for the step-6.1 modules, 25/25 for the DMA engine) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` elaboration of **all twelve** RTL modules (`iverilog -g2012 -DSYNTHESIS -Wall` exit 0 each, no line other than Icarus's `sorry:` notes) + the hourly RAM entry ; **the committed tree was re-checked on its own** (`git archive HEAD` into an empty directory): all 27 of its suite-runs are green, the 20 mutation probes are 20/20, the lint is 52/52 + 58/58 + 50/50 + 25/25 and the FROZEN hashes are 3x OK - the gate there is **132/137**, the five failures being the document-level checks of `white_papers/final/` (the ledger rows AM/AN, the diagrams HTML, the slice's count), which the collaborators' uncommitted white-paper stream fixes in the working tree (137/137) ; the pass's honest limits are listed in the final section (no formal re-run, no synthesis / bitstream / board bring-up, the DMA is the engine core only, the 2x2 build is the only mesh, the frozen directory's stale-UNBLOCK wart stays) | Done (the **formal re-run and the FPGA image are deferred** - no `sby` / `vivado` on this host) | `/tmp/opencode/f52/regress_61.sh` (the 28 suites + lint + FROZEN + gate) ; `zsh /tmp/opencode/f52/syn_final.sh` (the 12 `-DSYNTHESIS` elaborations) ; `git archive HEAD | tar -x -C /tmp/opencode/f52/final_clean` + `zsh /tmp/opencode/f52/regress_clean.sh` (the committed tree on its own) + `python3 scripts/verify_patch_set.py` in that tree ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/f52/lint_new61.py` ; `python3 /tmp/opencode/f52/lint_new62.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 50/50 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed` ; SYNTH: `SYNTHESIS: PASS (12/12 modules)` ; FROZEN: 3x `OK` ; GATE (the working tree): `RESULT: PASS - 137/137 checks passed` ; GATE (the clean `git archive HEAD` tree): `RESULT: FAIL - 132/137 checks passed` (S2a, S2b, D1, D3, J2 - all document-level, all in `white_papers/final/`, **no RTL check fails**) ; RAM: `2026-12-06 15:15:47 | final RTL acceptance: ...` ; every suite's `TESTS=` line is in the final section below |
 
 
 ## G1-explorer block (verbatim)
@@ -9765,6 +9766,582 @@ design, and the mutation script expects 20/20.)
   instances, so the coherence path is not covered.
 
 
+## Final acceptance - the whole RTL pass (steps 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 6.1, 6.2)
+
+The last commit of the pass. The tree at this point is the branch tip `rtl-build`; nothing is pushed.
+
+### The full regression (28 suites + the 20 mutation probes)
+
+```
+$ /tmp/opencode/f52/regress_61.sh
+===== l1_array (5) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05     100182.75  **
+----- (exit 0) -----
+===== dir_array (4) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                            9828.00           0.09     104406.57  **
+----- (exit 0) -----
+===== dir_evict (5) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                             20797.00           0.25      84292.93  **
+----- (exit 0) -----
+===== intra_tile_mux (12) =====
+** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      91841.39  **
+----- (exit 0) -----
+===== intra_tile_mux 4x4 (1) =====
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      43093.65  **
+----- (exit 0) -----
+===== l1_tile_mux joint (4) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.04      30783.39  **
+----- (exit 0) -----
+===== mem_adapter (9) =====
+** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.02     108026.85  **
+----- (exit 0) -----
+===== mem_tap (7) =====
+** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      94728.25  **
+----- (exit 0) -----
+===== l2_arb (4) =====
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      95369.83  **
+----- (exit 0) -----
+===== dfw_dup (1) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+The duplicate DATAFWD is rejected with an error, not applied.
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.01     100534.25  **
+ERROR: ../../rtl/directory/dir_ctrl.sv:1038: [A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x40 from tile 0 — dropped (Q29 reject-with-error)
+----- (exit 0) -----
+===== b10_putm (3) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1610.00           0.01     128920.49  **
+----- (exit 0) -----
+===== owner_evict (2) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.03      73213.02  **
+----- (exit 0) -----
+===== upgrade_race (1) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      93900.92  **
+----- (exit 0) -----
+===== vc0_fifo (1) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1110.00           0.02      59001.90  **
+----- (exit 0) -----
+===== nic (6) =====
+** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      99088.77  **
+----- (exit 0) -----
+===== router (8) =====
+** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.33      10203.70  **
+----- (exit 0) -----
+===== cpu_tile (4) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.20      13810.25  **
+----- (exit 0) -----
+===== mesh_2x2 (5) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                         10180.01           1.84       5536.06  **
+----- (exit 0) -----
+===== fml_l1_dir (6) =====
+../sby_k64/fml_l1_dir.sv:407: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:412: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:417: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:427: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:434: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:443: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:444: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=6 PASS=6 FAIL=0 SKIP=0                             14640.01           0.25      57440.97  **
+----- (exit 0) -----
+===== fpga_top (5) =====
+../../rtl/mesh/fpga_top.sv:85: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/mesh/fpga_top.sv:85: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                     1460.01           0.45       3233.82  **
+----- (exit 0) -----
+===== dma_4x4 (3) =====
+../../rtl/dma/dma_tile.sv:324: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/dma/dma_tile.sv:324: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/dma/dma_tile.sv:324: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1820.01           0.02     107169.29  **
+----- (exit 0) -----
+===== tb/directed bank (8) =====
+** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      75483.96  **
+----- (exit 0) -----
+===== tb/directed joint_direct (7) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.20      43855.40  **
+----- (exit 0) -----
+===== tb/directed joint_mem (6) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=6 PASS=6 FAIL=0 SKIP=0                                  2380.01           0.04      67424.27  **
+----- (exit 0) -----
+===== smoke test_clocked (1) =====
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      13755.71  **
+----- (exit 0) -----
+===== smoke test_smoke (1) =====
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                  1.00           0.00        905.07  **
+----- (exit 0) -----
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+AssertionError: NEG1: FWD_GETS present - skip-fault not present
+AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.05      44332.02  **
+make: *** [/home/durgesh/.local/share/pipx/venvs/cocotb/lib/python3.14/site-packages/cocotb_tools/makefiles/simulators/Makefile.icarus:69: results.xml] Error 2
+----- (exit 0) -----
+===== f2_f8 (8) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5810.02           0.12      49256.66  **
+----- (exit 0) -----
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+===== lint (new modules, standalone 25 rules) =====
+[PASS] CR25  fpga_top         no match
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 50/50 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+[PASS] J1     every count the breakdown quotes for the verifier equals the count actually run                                      breakdown quotes [134, 134]; verifier runs 134
+[PASS] J3     A2.2 cites the mid-miss open item and that section-12 item exists                                                    A2.2 cites section-12 item 12
+[PASS] J2     the count the slice's exit criteria quote equals the count actually run                                              slice quotes 134; verifier runs 134
+===== RESULT =====
+REGRESSION: PASS
+```
+
+(The `f1_forward` suite's two FAILs are its two EXPECTED negative controls - the suite exits 2 by
+design, and the mutation script expects 20/20. The `System task ($error) cannot be synthesized`
+lines are Icarus's notes about the `$error` calls of the *simulation* builds; in the `-DSYNTHESIS`
+builds those calls are compiled out - see below.)
+
+### The `-DSYNTHESIS` elaboration of every RTL module
+
+```
+$ zsh /tmp/opencode/f52/syn_final.sh
+[PASS] dir_ctrl: iverilog -DSYNTHESIS exit 0 (24 'sorry:' note(s), 0 other line(s))
+[PASS] l1_mesi_ctrl: iverilog -DSYNTHESIS exit 0 (14 'sorry:' note(s), 0 other line(s))
+[PASS] l2_bank: iverilog -DSYNTHESIS exit 0 (3 'sorry:' note(s), 0 other line(s))
+[PASS] l2_ctrl: iverilog -DSYNTHESIS exit 0 (3 'sorry:' note(s), 0 other line(s))
+[PASS] intra_tile_mux: iverilog -DSYNTHESIS exit 0 (10 'sorry:' note(s), 0 other line(s))
+[PASS] home_decode: iverilog -DSYNTHESIS exit 0 (0 'sorry:' note(s), 0 other line(s))
+[PASS] nic: iverilog -DSYNTHESIS exit 0 (8 'sorry:' note(s), 0 other line(s))
+[PASS] router: iverilog -DSYNTHESIS exit 0 (25 'sorry:' note(s), 0 other line(s))
+[PASS] cpu_tile: iverilog -DSYNTHESIS exit 0 (84 'sorry:' note(s), 0 other line(s))
+[PASS] mesh_top: iverilog -DSYNTHESIS exit 0 (336 'sorry:' note(s), 0 other line(s))
+[PASS] fpga_top: iverilog -DSYNTHESIS exit 0 (338 'sorry:' note(s), 0 other line(s))
+[PASS] dma_tile: iverilog -DSYNTHESIS exit 0 (3 'sorry:' note(s), 0 other line(s))
+SYNTHESIS: PASS (12/12 modules)
+```
+
+`iverilog -g2012 -DSYNTHESIS -Wall` exits 0 for all twelve modules, with no line other than Icarus's
+`sorry:` limitation notes (the same convention as the canonical CR03 check). Every `$error` in the
+tree is inside an `ifndef SYNTHESIS` guard.
+
+### The lint, the frozen hashes and the gate
+
+```
+===== lint (verilator) =====
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RESULT: PASS - 58/58 coding-rule checks passed
+===== lint (new modules, standalone 25 rules) =====
+RESULT: PASS - 50/50 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+The standalone 25-rule check of the step-6.2 module is a separate run: `RESULT: PASS - 25/25 coding
+-rule checks passed` (the `dma_tile`).
+
+### The committed tree on its own (a clean `git archive HEAD`)
+
+The final commit was checked as a **fresh checkout**: `git archive HEAD` was extracted into an empty
+directory and the whole regression was re-run there, so the evidence does not depend on any
+uncommitted file that happens to sit in the working tree.
+
+```
+$ rm -rf /tmp/opencode/f52/final_clean && mkdir -p /tmp/opencode/f52/final_clean
+$ git archive HEAD | tar -x -C /tmp/opencode/f52/final_clean
+$ cd /tmp/opencode/f52/final_clean && zsh /tmp/opencode/f52/regress_clean.sh
+===== l1_array (5) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05      90346.81  **
+----- (exit 0) -----
+===== dir_array (4) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                            9828.00           0.10      95951.25  **
+----- (exit 0) -----
+===== dir_evict (5) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                             20797.00           0.25      82555.14  **
+----- (exit 0) -----
+===== intra_tile_mux (12) =====
+** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      89173.84  **
+----- (exit 0) -----
+===== intra_tile_mux 4x4 (1) =====
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      42201.28  **
+----- (exit 0) -----
+===== l1_tile_mux joint (4) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      56267.96  **
+----- (exit 0) -----
+===== mem_adapter (9) =====
+** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.02     109822.50  **
+----- (exit 0) -----
+===== mem_tap (7) =====
+** TESTS=7 PASS=7 FAIL=0 SKIP=0                                  430.01           0.00      95429.86  **
+----- (exit 0) -----
+===== l2_arb (4) =====
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      94460.04  **
+----- (exit 0) -----
+===== dfw_dup (1) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+The duplicate DATAFWD is rejected with an error, not applied.
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.00     106603.72  **
+ERROR: ../../rtl/directory/dir_ctrl.sv:1038: [A_DATAFWD_SINGLE] duplicate DATAFWD for line 0x40 from tile 0 — dropped (Q29 reject-with-error)
+----- (exit 0) -----
+===== b10_putm (3) =====
+(skipped: tb_rtl_evidence/directed_b10_putm is not in the committed tree)
+----- (exit 0) -----
+===== owner_evict (2) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.03      69958.22  **
+----- (exit 0) -----
+===== upgrade_race (1) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      87432.41  **
+----- (exit 0) -----
+===== vc0_fifo (1) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1110.00           0.02      58873.33  **
+----- (exit 0) -----
+===== nic (6) =====
+** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      98702.75  **
+----- (exit 0) -----
+===== router (8) =====
+** TESTS=8 PASS=8 FAIL=0 SKIP=0                            3340.01           0.29      11420.68  **
+----- (exit 0) -----
+===== cpu_tile (4) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.20      14236.88  **
+----- (exit 0) -----
+===== mesh_2x2 (5) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                         10180.01           1.55       6574.77  **
+----- (exit 0) -----
+===== fml_l1_dir (6) =====
+../sby_k64/fml_l1_dir.sv:390: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:395: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:400: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:410: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:420: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:431: warning: System task ($error) cannot be synthesized in an always_ff process.
+../sby_k64/fml_l1_dir.sv:432: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=6 PASS=6 FAIL=0 SKIP=0                             14640.01           0.18      81855.79  **
+----- (exit 0) -----
+===== fpga_top (5) =====
+../../rtl/mesh/fpga_top.sv:85: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/mesh/fpga_top.sv:85: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=5 PASS=5 FAIL=0 SKIP=0                     1460.01           0.55       2637.75  **
+----- (exit 0) -----
+===== dma_4x4 (3) =====
+../../rtl/dma/dma_tile.sv:324: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/dma/dma_tile.sv:324: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/dma/dma_tile.sv:324: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1820.01           0.01     123626.44  **
+----- (exit 0) -----
+===== tb/directed bank (8) =====
+** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.01           0.01      86481.34  **
+----- (exit 0) -----
+===== tb/directed joint_direct (7) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      71909.73  **
+----- (exit 0) -----
+===== tb/directed joint_mem (6) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=6 PASS=6 FAIL=0 SKIP=0                                  2380.01           0.03      89769.22  **
+----- (exit 0) -----
+===== smoke test_clocked (1) =====
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      41062.65  **
+----- (exit 0) -----
+===== smoke test_smoke (1) =====
+** TESTS=1 PASS=1 FAIL=0 SKIP=0                  1.00           0.00       1395.28  **
+----- (exit 0) -----
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+AssertionError: NEG1: FWD_GETS present - skip-fault not present
+AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.03      73134.17  **
+make: *** [/home/durgesh/.local/share/pipx/venvs/cocotb/lib/python3.14/site-packages/cocotb_tools/makefiles/simulators/Makefile.icarus:69: results.xml] Error 2
+----- (exit 0) -----
+===== f2_f8 (8) =====
+../../rtl/directory/dir_ctrl.sv:1168: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1149: warning: System task ($error) cannot be synthesized in an always_ff process.
+../../rtl/directory/dir_ctrl.sv:1038: warning: System task ($error) cannot be synthesized in an always_ff process.
+** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5810.02           0.08      74512.04  **
+----- (exit 0) -----
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+===== lint (new modules, standalone 25 rules) =====
+[PASS] CR25  fpga_top         no match
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 50/50 coding-rule checks passed
+===== lint (the DMA engine, standalone 25 rules) =====
+[PASS] CR25  dma_tile         no match
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 25/25 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+[PASS] J1     every count the breakdown quotes for the verifier equals the count actually run                                      breakdown quotes [134, 134]; verifier runs 134
+[PASS] J3     A2.2 cites the mid-miss open item and that section-12 item exists                                                    A2.2 cites section-12 item 12
+[FAIL] J2     the count the slice's exit criteria quote equals the count actually run                                              slice quotes 135; verifier runs 134
+===== RESULT =====
+REGRESSION: PASS
+```
+
+**Every suite of the committed tree is green** (27 suite-runs: the 28th run of the working tree,
+`directed_b10_putm`, belongs to another stream and is **not** in the branch), the 20 mutation probes
+are 20/20, the lint is 52/52 + 58/58 + 50/50 + 25/25 and the FROZEN hashes are 3x `OK`.
+
+The **gate** is the one difference, and it is a **document-level** difference:
+
+```
+$ cd /tmp/opencode/f52/final_clean && python3 scripts/verify_patch_set.py
+[FAIL] S2a    HTML contains 19 cards                                                                                               found 6
+[FAIL] S2b    HTML carries the new LLD-2 / LLD-3 content                                                                           EI_A --> EI_A, PUTS from owner, cancel the forward
+[FAIL] D1     D1: ledger row AM carries the A2.4/A2.7 wording (Valid stays 1 after owner PUTM)                                     ledger row AM not found
+[FAIL] D3     D3: ledger row AN records the 5-round age-escape threshold                                                           ledger row AN not found
+[FAIL] J2     the count the slice's exit criteria quote equals the count actually run                                              slice quotes 135; verifier runs 134
+RESULT: FAIL - 132/137 checks passed
+```
+
+All five failures read `white_papers/final/` - the white paper (the ledger rows **AM** / **AN**), the
+regenerated `diagrams_rendered.html` and the slice's exit-criteria count. The **working tree** passes
+137/137 because the collaborators' **uncommitted** white-paper stream (the rows AM/AN, the new HTML
+and the slice's count 134) is present there; the branch carries the pre-update versions of those
+files. `white_papers/` and `docs/` are outside this pass's scope and were not touched, so the branch
+alone cannot carry the **package** sign-off - the **RTL** is green in the committed tree, and the
+package sign-off needs the white-paper stream to be committed as well.
+
+### What the pass covers
+
+| step | module(s) | the suite | the tests |
+|---|---|---|---|
+| 3.2 | `dir_ctrl` (the 32-entry directory array) | `directed_dir_array` + the 3.2 rewrites of `directed_dir_evict` / `directed_l1_array` | 4 + 5 + 5 |
+| 4.1 | `nic` (the per-VC credits, the Q32 head-only LEN check) | `directed_nic` | 6 |
+| 4.2 | `router` (the 5-port wormhole router) | `directed_router` | 8 |
+| 4.3 | `cpu_tile` (the structural tile) | `directed_cpu_tile` | 4 |
+| 5.1 | `mesh_top` (the 2x2 mesh) | `directed_mesh_2x2` | 5 |
+| 5.2 | the formal harness `fml_l1_dir` (the real credits, the Q29 assume) | `directed_fml_l1_dir` | 6 |
+| 6.1 | `fpga_top` + `fpga_mem` (the ZedBoard wrapper) | `directed_fpga_top` | 5 |
+| 6.2 | `dma_tile` (the DMA engine core, the B4 gate) | `directed_dma_4x4` | 3 |
+
+Every step was red-first (the new behaviour shown FAILING against a stub or a pre-step baseline)
+and every step carries a mutation set (5/5, 5/5, 5/5, 5/5, 5/5, 7/7, 6/6 and the 20/20 of the
+pre-existing `l1_dir` mutation script).
+
+### What the pass does NOT cover (the honest limits)
+
+- **No formal re-run**: there is no `sby` / `yosys` / `boolector` on this host. The step-5.2 harness
+  is **declared**, not executed: 33 asserts + 5 assumes = 38 cells against the last executed run's
+  32 + 4 = 36 (`tb_rtl_evidence/FORMAL_SCOPE.md`).
+- **No synthesis, no bitstream, no board bring-up**: there is no `vivado` on this host. The XDC files
+  are checked by their text only, and the FPGA evidence is simulation + lint + the `-DSYNTHESIS`
+  elaboration.
+- **The DMA is the engine core only**: no `DMA_WRITE` coherence, no `DMA_ACK`, no DMA L1-lite, no
+  4x4 mesh integration (WP §3.11's remaining work).
+- **The 2x2 build is the only mesh**: there is no 4x4 `mesh_top` (the DMA bench compiles a
+  build-local 4x4 `tile_pkg` copy; the canonical `rtl/pkg/tile_pkg.sv` is never touched).
+- **The formal harness's pre-existing HEAD-based assumptions** (`env_dir_rx_msg`, `env_dir_dst`,
+  `env_unblk_installed`) fire as Icarus "ERROR:" lines in the directed simulation - left untouched on
+  purpose (they define the state space the college machine's re-run must cover).
+- **The frozen `dir_ctrl`'s stale-UNBLOCK wart stays**: in `DIR_E` an incoming `MSG_UNBLOCK` is a
+  "stale, no-op" that is **not** popped, and the fixed pop priority (RESP > INV > FWD > REQ) then
+  blocks every other VC. `rtl/directory/dir_ctrl.sv` is byte-frozen, so the directed suites stay off
+  that path (one remote transaction per home directory per test).
+- **The JTAG bridge is future scope** (WP §6.1): the board's smoke test is an on-chip FSM, not a
+  program.
+- **The committed branch alone does not pass the package gate**: the clean `git archive HEAD` tree is
+  **132/137** - the five failures are the document-level checks of `white_papers/final/` (the ledger
+  rows AM/AN, the diagrams HTML, the slice's count), which the collaborators' uncommitted
+  white-paper stream fixes in the working tree (137/137). **No RTL check fails.** `white_papers/` is
+  outside this pass's scope, so nothing was changed here to close it.
+
+### The commits of this pass (branch `rtl-build`, nothing pushed)
+
+| commit | what |
+|---|---|
+| `7a310bf` | step 3.2: directory array 32 x packed 32-bit word (WP §3.8); multi-line L1 verification unblocked |
+| `6707ff9` | step 4.1: NIC with per-VC credits + head-only LEN check (Q32 fixed) |
+| `3296ea0` | step 4.2: 5-port wormhole router, age escape 5, port-granular arbiter (B1) |
+| `4788f26` | step 4.3: cpu_tile integration - local vs remote traffic |
+| `25b61d3` | step 5.1: 2x2 mesh_top, corner tie-offs, end-to-end coherence |
+| `d76c0b4` | step 5.2: formal harness updated for real credits + Q29 assume (college-machine re-run deferred) |
+| `d5f5c53` | step 6.1: fpga_top ZedBoard wrapper, XDC, DMA_EN=0 for 2x2 |
+| `3cf275c` | step 6.2: DMA 4x4 gated behind DMA_EN (A_B4 fires on 2x2 misuse) |
+| (this commit) | `final RTL pass complete - full regression green, gate 137/137, all modules synthesizable-clean` - this section and the RAM entry |
+
+
 Step 3.1 accepted by supervisor 2026-12-04.
 
-Holding for supervisor release of step 6.2.
+Holding for supervisor release of final RTL acceptance.
