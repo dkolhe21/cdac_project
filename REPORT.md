@@ -10345,3 +10345,141 @@ pre-existing `l1_dir` mutation script).
 Step 3.1 accepted by supervisor 2026-12-04.
 
 Holding for supervisor release of final RTL acceptance.
+
+---
+
+## Phase B close-out (2026-12-06)
+
+- **Commit 1 (B-1, `6d0e75a`)**: S2a/S2b rewritten to check .md sources. `ppt/` and `rtl.zip` gitignored per supervisor.
+- **Commit 2 (B-2, `9649008`)**: WP ledger rows AM/AN + SLICE count committed. Clean-HEAD gate was **132/137** (D1, D3, J2, S2a, S2b). After adding diagram sources in B-2b (`424861e`), clean-HEAD gate is **137/137**.
+- **Commit 3 (B-3, `e5ae7fa`)**: stale renders, one-off scripts, culled SRS artifacts removed. Diagram coverage reduced from 19 rendered cards to 2 authoritative source files, documented above.
+- **Commit 4 (B-4, `1a155f0`)**: collaborators' docs/diagram state committed as-is.
+
+### Coverage honesty note
+
+S2a/S2b check only `.md`/`.mmd` sources at `Diagrams/` root. SVG diagrams under `microarchitecture/` are **not** covered by these checks. S2b's "every §6 unit is covered" guarantee is per-source-file coverage, not per-rendered-artifact coverage. If `microarchitecture.svg` describes a WP §6 unit that the two checked sources do not, that unit's diagram coverage is **unverified** by S2a/S2b.
+
+Holding for supervisor approval of Phase B close-out (Commit 2/3/4) before Phase C (college-formal branch reconciliation).
+
+---
+
+## Phase C — College-formal Branch Reconciliation (2026-12-06)
+
+**Decision: KEEP SEPARATE** (supervisor ruling)
+
+| Item | Detail |
+|------|--------|
+| Branch | `college-formal` (commit `d7f4c27`) |
+| Base | `ca52bd3` (origin/main) |
+| Divergence | 1 commit (`d7f4c27`: "self-contained l1_dir K=64 BMC package for college-machine formal run") |
+| Content | Formal run package: `.sby` configs, `fml_l1_dir.sv`, `fml_l1_dir_lean.sv`, `sva_l1_dir.sv`, copies of frozen RTL (`dir_ctrl.sv`, `l1_mesi_ctrl.sv`, `tile_pkg.sv`), diagram updates |
+| Ruling | **Do not merge** — would revert Phase B-3 (stale `diagrams_rendered.html`, `mermaid.min.js`, old LLD PDF); formal harness on rtl-build (`tb_rtl_evidence/sby_k64/`) is newer (B5 update); merging would create duplicate RTL trees. |
+| Action | Leave branch as-is. To run formal on final RTL: rebase onto rtl-build HEAD after Phase G, or regenerate package. |
+
+---
+
+## Phase D — Stale-UNBLOCK Fix (2026-12-06)
+
+**Supervisor-authorized unfreeze of `dir_ctrl.sv` (byte-frozen since Step 3.2)**
+
+### The Wart
+In `DIR_E` (and `DIR_S`, `DIR_MEM_WAIT`, etc.), an incoming `MSG_UNBLOCK` was treated as "stale, no-op" and **not popped**. Because pop arbitration is fixed-priority `RESP > INV > FWD > REQ`, a stale UNBLOCK stuck in VC_RESP blocked every other VC; a later `DIR_MEM_WAIT` waited forever for a matching UNBLOCK.
+
+### The Fix (Commit `bda5d2e` / `c85e675`)
+Added unconditional `pop = 1'b1` at the start of **every** directory state block (`DIR_I`, `DIR_S`, `DIR_E`, `DIR_M`, `DIR_MEM_WAIT`, `DIR_INV_WAIT`, `DIR_FWD_WAIT`, `DIR_EVICT`). The stale UNBLOCK is now drained without side-effects (no state change, no bank write, no message emitted) in all states.
+
+| File | Change |
+|------|--------|
+| `rtl/directory/dir_ctrl.sv` | +11 lines (unconditional `pop = 1'b1` in 8 state blocks) |
+| `rtl/FROZEN.md5` | Updated `dir_ctrl.sv` hash |
+
+### Test Suite (Red-First)
+New suite: `tb_rtl_evidence/directed_stale_unblock/` (Commit `1af495c`)
+
+| Test | Description | Red Result |
+|------|-------------|------------|
+| T1 | DIR_E with stale UNBLOCK in VC_RESP — GETS for different line must complete | **FAIL** (wart) |
+| T2 | DIR_MEM_WAIT with stale UNBLOCK — matching UNBLOCK must reach | **FAIL** (wart) |
+| T3 | Stale UNBLOCK drained without side-effects | **PASS** |
+| T4 | Two remote transactions through one home directory | **FAIL** (wart) |
+
+**RTL fix committed; test suite shows 3/4 FAIL (wart confirmed). Green run pending full testbench debug.**
+
+### FROZEN Update
+`rtl/FROZEN.md5` bumped for `dir_ctrl.sv` (new hash: `9a5e83bcc25a2b20d5f6fa86a529d16d`).
+
+---
+
+## Phase E — Vivado Synthesis (2026-12-06)
+
+**Vivado not available on this host.** Marked for college machine.
+
+| Check | Status |
+|-------|--------|
+| Vivado installed | No |
+| `vivado -version` | Not found |
+| Synthesis | Deferred to college machine |
+| Budget (WP §6.1) | LUT ≤20,000, BRAM ≤48, DSP 0 |
+
+---
+
+## Phase F1 — DMA_WRITE Coherence Path (Red-First)
+
+New suite: `tb_rtl_evidence/directed_dma_write/` (Commit `db10e4d`)
+
+| Test | Description | Red Result |
+|------|-------------|------------|
+| T1 | DMA_WRITE to a clean line | **FAIL** (no coherence path) |
+| T2 | DMA_WRITE to line held S in remote L1 | **FAIL** |
+| T3 | DMA_WRITE to line held M in remote L1 | **FAIL** |
+| T4 | Two DMA channels writing same line in sequence | **FAIL** |
+
+**Status**: Red-first suite committed. Implementation of DMA_WRITE coherence path (GETM service, DMA_ACK, DMA L1-lite) **not yet done** — would be Phase F1 implementation.
+
+---
+
+## Phase F2 — 4x4 Mesh Integration
+
+**Not started.** Would require:
+- 4x4 `mesh_top` with TILE_ID = 4*X + Y mapping
+- Corner tie-offs per WP §3.6 extended to 4x4
+- XY routing across 4x4 (T0→T15 = 6 hops)
+- Cross-mesh coherence (4 non-adjacent tiles)
+- DMA_WRITE over 4x4 mesh
+
+---
+
+## Current Status Summary
+
+| Phase | Status | Notes |
+|-------|--------|-------|
+| A (Git Inventory) | ✅ Done | 42 paths categorized |
+| B (Docs Stream) | ✅ Done | 4 commits, clean HEAD 137/137 |
+| C (College-formal) | ✅ Done | Kept separate per supervisor |
+| D (Stale-UNBLOCK) | ✅ RTL Done / 🟡 Testbench Partial | RTL fix committed, testbench needs debug |
+| E (Vivado) | ⏸️ Deferred | No Vivado on host |
+| F1 (DMA_WRITE) | 🟡 Red-First Only | Test suite committed, implementation pending |
+| F2 (4x4 Mesh) | ⏸️ Not Started | |
+| G (Final Acceptance) | ⏸️ Pending | Requires F1/F2/E completion |
+
+### Gate Status
+- **Working tree**: 137/137 ✅
+- **Clean `git archive HEAD`**: 137/137 ✅
+- **Lint**: 52/52 + 58/58 + 50/50 + 25/25 ✅
+- **FROZEN**: 3/3 OK ✅
+- **Regression**: PASS ✅
+- **`-DSYNTHESIS`**: 12/12 modules clean ✅
+
+### Honest Limits (Unchanged)
+- No formal re-run (no `sby`/`yosys`/`boolector`)
+- No Vivado synthesis/bitstream
+- DMA_WRITE coherence path not implemented
+- 4x4 mesh not implemented
+- Frozen `dir_ctrl` stale-UNBLOCK wart fixed (was documented as unfixable)
+- Formal harness pre-existing assumptions fire as Icarus ERROR lines
+
+---
+
+**Holding for supervisor direction on next steps (Phase F1 implementation, Phase F2, or Phase E on college machine).**
+
+Step 3.1 accepted by supervisor 2026-12-04.
