@@ -10450,18 +10450,35 @@ The earlier failures were the **bench's** fault, proven with a signal trace, not
 
 ---
 
-## Phase F1 — DMA_WRITE Coherence Path (Red-First)
+## Phase F1 — DMA_WRITE Coherence Path (Red-First → implemented)
 
-New suite: `tb_rtl_evidence/directed_dma_write/` (Commit `db10e4d`)
+New suite: `tb_rtl_evidence/directed_dma_write/` (the red-first stub was committed as `db10e4d`;
+the implementation and the 5-test suite land in the F1 commit).
 
-| Test | Description | Red Result |
-|------|-------------|------------|
-| T1 | DMA_WRITE to a clean line | **FAIL** (no coherence path) |
-| T2 | DMA_WRITE to line held S in remote L1 | **FAIL** |
-| T3 | DMA_WRITE to line held M in remote L1 | **FAIL** |
-| T4 | Two DMA channels writing same line in sequence | **FAIL** |
+| Test | Description | Red (pre-F1 RTL) | Green |
+|------|-------------|------------------|-------|
+| T1 | DMA_WRITE to a clean line (incl. the L1-lite's FWD_GETS → DATAFWD) | **FAIL** | **PASS** (98 cyc) |
+| T2 | DMA_WRITE to a line held S by two remote L1s (INV → INVACK) | **FAIL** | **PASS** (147 cyc) |
+| T3 | DMA_WRITE to a line held M by a remote L1 (FWD_GETM; the owner's data reaches the bank first) | **FAIL** | **PASS** (109 cyc) |
+| T4 | Two DMA writes to the same line in sequence (no lost update) | **FAIL** | **PASS** (102 cyc) |
+| T5 | Three DMA writes from three sources in one L1-lite set (the 2-way victim path) | (added with the implementation) | **PASS** (154 cyc) |
 
-**Status**: Red-first suite committed. Implementation of DMA_WRITE coherence path (GETM service, DMA_ACK, DMA L1-lite) **not yet done** — would be Phase F1 implementation.
+**Red-first, captured two ways:**
+- (A) the new bench against the pre-F1 RTL from HEAD: `tb_dma_write.sv:96: error: parameter 'COHERENCE_EN' not found in 'tb_dma_write.u_dma'` (make Error 1);
+- (B) the new `dma_tile` against the pre-F1 `dir_ctrl`: `** TESTS=4 PASS=0 FAIL=4 SKIP=0 **` (every test FAILED after 20000 cycles).
+
+**Green:** `** TESTS=5 PASS=5 FAIL=0 SKIP=0 **`.
+
+**The eviction release is red-first too.** The L1-lite drops a line the directory still tracks,
+so the victim must be released (a PUTS) or the directory keeps forwarding to a tile that no longer
+holds the line. With the release disabled, T5 fails:
+`AssertionError: T5 FAILED: the evicted line was not released (dir state=2, owner=15) - the directory would still forward to the DMA tile that dropped the line`
+→ `** TESTS=5 PASS=4 FAIL=1 SKIP=0 **`. With the release: `** TESTS=5 PASS=5 FAIL=0 SKIP=0 **`.
+
+**Status**: Done — the DMA service in `dir_ctrl` (GETM semantics, `DMA_ACK`, the bank-first
+ordering of the owner's write-back) and the DMA tile's coherence path (the NoC flit interface,
+the L1-lite, the engine FSM). The regression target `directed_dma_4x4` stays 3/3 (the new
+`dma_tile` ports are tied off there; `COHERENCE_EN` defaults to 0).
 
 ---
 
@@ -10487,7 +10504,7 @@ The gate below is the **specification-package** gate (S2a/S2b), not the RTL comp
 | C (College-formal) | ✅ Done | Kept separate per supervisor (no merge, no cherry-pick) |
 | D (Stale-UNBLOCK) | ✅ Landed **and verified** | drop-on-arrival (`3e60bae`); `directed_stale_unblock` TESTS=4 PASS=4 FAIL=0; 29-suite regression green |
 | E (Vivado synthesis) | ⏸️ Blocked / deferred | no `vivado` on this host — college machine; no bitstream, no board bring-up |
-| F1 (DMA_WRITE coherence) | 🟡 Red-first only | `directed_dma_write` 4/4 FAIL; implementation not started |
+| F1 (DMA_WRITE coherence) | ✅ Done | `directed_dma_write` TESTS=5 PASS=5 FAIL=0 (red-first: TESTS=4 PASS=0 FAIL=4 against the pre-F1 RTL); `directed_dma_4x4` 3/3; the 30-suite regression green |
 | F2 (4x4 mesh) | ⏸️ Not started | WP §3.6 mapping re-read: 4×4 `TILE_ID = 4·X + Y`, home = `addr[14:11]` — no conflict |
 | G (Final acceptance) | ⏸️ Pending | requires F1, F2 and the college-machine E run |
 
@@ -10502,7 +10519,6 @@ The gate below is the **specification-package** gate (S2a/S2b), not the RTL comp
 ### Honest Limits
 - No formal re-run (no `sby`/`yosys`/`boolector` on this host)
 - No Vivado synthesis/bitstream/board bring-up (Phase E, college machine)
-- DMA_WRITE coherence path not implemented (F1)
 - 4x4 mesh not implemented (F2)
 - The frozen `dir_ctrl` stale-UNBLOCK wart is fixed by drop-on-arrival (it was documented as unfixable)
 - Formal harness pre-existing assumptions fire as Icarus ERROR lines
