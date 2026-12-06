@@ -13,6 +13,8 @@ grep -c 'parameter \\FLAVOR "assume"' model/design.il    # 4
 
 **Result: 36 `$check` cells = 32 asserts + 4 assumes.** The 32 asserts are 31 property cells from `sva_l1_dir.sv` plus 1 environment-sanity assert (`env_no_ovf`) from `fml_l1_dir.sv`. The 4 assumes are all in `fml_l1_dir.sv`.
 
+**Step 5.2 (2026-12-06) — the DECLARED set is 38 cells (33 asserts + 5 assumes); the last run still elaborates 36.** The harness now carries the **real per-VC credit** of WP §3.5, so the R5 stand-in `env_dir_credit` is **gone** and the mailbox overrun is an **assert** (`env_no_dir_oflow`); the **Q29 environment assume pair** (`env_q29_dfw_single_0/1`) is added (QUESTIONS.md, Q29: at most one DATAFWD in flight per line per requester — the RTL rejects a duplicate with `$error`, so the environment must not issue one). The **formal re-run is deferred to the college machine** (no sby/yosys/boolector on this host), so the 38 cells are **declared, not yet executed**: the extraction above is the *last run's*, and the run it describes still holds 32 asserts + 4 assumes.
+
 **The two sets must not be confused.**
 
 - The **specification set** is the 42 bound properties (`FINAL_whitepaper_v3.0.md` §5.2: A1–A8) plus the 7 formal-only network invariants I1–I7 (§5.2, note: 42 + 7 = 49 total).
@@ -57,25 +59,30 @@ Each row is traceable to a line in the harness source. IDs are the **harness** I
 | 29 | `a7_1_mia` | A7 | `sva_l1_dir.sv:136` | tile 1 `L1_MI_A` exits legally |
 | 30 | `a7_1_data` | A7 | `sva_l1_dir.sv:147` | tile 1's miss transient leaves only on DATA |
 | 31 | `a7_1_ack` | A7 | `sva_l1_dir.sv:153` | tile 1's evict transient leaves only on PUTACK |
-| 32 | `env_no_ovf` | environment | `fml_l1_dir.sv:236` | the stand-in interconnect does not drop flits |
+| 32 | `env_no_ovf` | environment | `fml_l1_dir.sv:390` | the stand-in interconnect does not drop flits |
+| 33 | `env_no_dir_oflow` | environment | `fml_l1_dir.sv:395` | the directory's RX mailbox never overruns (the real per-VC credit gates it; step 5.2) |
 
-**32 asserts**, all listed. There is no A5 cell in the harness: A5 is the *bounded-liveness* category (WP §5.2), and this campaign is a BMC safety run — A5 is not checkable by BMC and is not claimed here.
+**33 asserts** in the declared set (32 in the last run; `env_no_dir_oflow` is new in step 5.2). There is no **WP-A5** cell in the harness (WP-A5 is the *bounded-liveness* category of §5.2, and this campaign is a BMC safety run — it is not checkable by BMC and is not claimed here); the table's `A5` in section 2 is the harness's own assumption numbering, not a WP ID.
 
-## 2. The four assumptions
+## 2. The five assumptions
 
 | # | Harness ID | Source | Restriction |
 |---|---|---|---|
-| A1 | `env_dir_credit` | `fml_l1_dir.sv:241` | `assume(!dir_oflow)` |
-| A2 | `env_dir_rx_msg` | `fml_l1_dir.sv:246` | the directory receives only L1→directory message types |
-| A3 | `env_dir_dst` | `fml_l1_dir.sv:256` | the directory's response destination is a valid tile of this instance |
-| A4 | `env_unblk_installed` | `fml_l1_dir.sv:266` | a UNBLOCK from the requester implies that tile holds the line in {S,E,M} |
+| A1 | `env_dir_rx_msg` | `fml_l1_dir.sv:400` | the directory receives only L1→directory message types |
+| A2 | `env_dir_dst` | `fml_l1_dir.sv:410` | the directory's response destination is a valid tile of this instance |
+| A3 | `env_unblk_installed` | `fml_l1_dir.sv:420` | a UNBLOCK from the requester implies that tile holds the line in {S,E,M} |
+| A4 | `env_q29_dfw_single_0` | `fml_l1_dir.sv:431` | tile 0 never issues a second DATAFWD for the same line while one is in flight (Q29) |
+| A5 | `env_q29_dfw_single_1` | `fml_l1_dir.sv:432` | tile 1 never issues a second DATAFWD for the same line while one is in flight (Q29) |
+
+The old **A1 `env_dir_credit` (`assume(!dir_oflow)`) is REMOVED in step 5.2**: the harness computes the real per-VC credit of WP §3.5 (`cred[v] = 4 − the mailbox occupancy − the message in flight`, the NIC's own rule) and gates every message that enters the directory on it, so the overrun is an **assert** (`env_no_dir_oflow`, row 33) and not an assumption. The assumption IDs below are renumbered accordingly (the old A2/A3/A4 are now A1/A2/A3).
 
 **What becomes unproven if each assumption is false.**
 
-- **A1 (`assume(!dir_oflow)` — the R5 / open-item-8 NIC credit gap).** The real NIC credit-gates the directory's mailbox; this slice has no NIC, so the environment is constrained to the contract that would keep the mailbox from overrunning. *If the assumption is false, the mailbox can overrun, the FIFO's contents become meaningless, and every `a2_*`/`a7_*` result that depends on the directory's view of the line (sharers, owner, pending_op) becomes unreliable* — the harness can manufacture a counterexample in which the FIFO has been corrupted and the property under test is not the one that actually failed. A `dir_oflow` occurrence in the trace invalidates the run, not just one property. This is a **state-space restriction, not a proof**; §16.9 (NIC credit management) must land before the result can be quoted unconditionally.
-- **A4 (`env_unblk_installed` — UNBLOCK only after the data is installed).** WP §3.3 rule 6 / Appendix A: the requester emits UNBLOCK only on the DATA-install exit of `IS_D`/`IM_D`/`SM_D`, i.e. after it has received DATA and installed the line. *If the assumption is false, the harness may drive an UNBLOCK from a requester that never received DATA; the directory would then exit its transient and record an owner for a line nobody holds, so `a2_3` (owner validity) and `a2_7` (transient well-formedness) would fail for a reason that is an artefact of the harness rather than a defect in the RTL.* This assumption is what caused the earlier depth-128 `a2_2` counterexample to be reclassified as a harness artefact.
+- **A1/A2 (`env_dir_rx_msg`, `env_dir_dst` — environment-shape).** They constrain which message types may arrive and which destinations may be targeted. If either is false, a counterexample may reflect an impossible environment rather than an RTL defect; they constrain what the harness may do, not what the RTL may do.
+- **A3 (`env_unblk_installed` — UNBLOCK only after the data is installed).** WP §3.3 rule 6 / Appendix A: the requester emits UNBLOCK only on the DATA-install exit of `IS_D`/`IM_D`/`SM_D`, i.e. after it has received DATA and installed the line. *If the assumption is false, the harness may drive an UNBLOCK from a requester that never received DATA; the directory would then exit its transient and record an owner for a line nobody holds, so `a2_3` (owner validity) and `a2_7` (transient well-formedness) would fail for a reason that is an artefact of the harness rather than a defect in the RTL.* This assumption is what caused the earlier depth-128 `a2_2` counterexample to be reclassified as a harness artefact.
+- **A4/A5 (`env_q29_dfw_single_0/1` — one DATAFWD in flight per requester, Q29).** The RTL rejects a duplicate DATAFWD for the same line and requester with `$error` (`A_DATAFWD_SINGLE` in `rtl/directory/dir_ctrl.sv`; the property is stated in `sva_l1_dir.sv`) — it does not recover from it. *If the assumption is false, the harness may issue a duplicate DATAFWD; the directory drops it, the line the first DATAFWD carried never reaches the bank, and the requester's DATA would carry stale data — the counterexample would then be an artefact of the environment, not a defect of the RTL.* The environment side was deferred to the college machine (QUESTIONS.md, Q29) and is **here** in step 5.2; the formal re-run is deferred with it.
 
-A2 and A3 are **environment-shape** restrictions (which message types may arrive, which destinations may be targeted). If either is false, a counterexample may reflect an impossible environment rather than an RTL defect; they constrain what the harness may do, not what the RTL may do.
+**What the removed R5 assumption cost (and what the credit buys).** Under the old `assume(!dir_oflow)`, a mailbox overrun invalidated the whole run: the FIFO's contents became meaningless and every `a2_*`/`a7_*` result that depends on the directory's view of the line became unreliable. With the real credit the overrun is **impossible by construction** in the harness (a message enters the directory only when its VC has a credit, and a credit is reserved at the message's head flit and returned when the directory pops it), so `env_no_dir_oflow` is a **checked** property. The remaining limitation is the formal re-run, not the credit.
 
 ## 3. The specification set that is NOT in this harness
 
@@ -86,17 +93,17 @@ Every ID below is in the specification set (WP §5.2) and **not** in the K=64 ha
 | A1.5 — shared data equality | 1 | **no** | not implemented in the harness; the data-equality property is a bank/L2-array concern (the slice has no second data copy to compare) |
 | A2.5 — owner qualification | 1 | **no** | not SVA-expressible (coding style: Owner is not read outside `DIR_E`/`DIR_M`); recorded in the harness source itself as `sva_l1_dir.sv:11-12` ("A2.5 ... is a coding-style property, not an SVA-expressible one"), checked by code review, not by an assertion. Not to be confused with **R5** in `docs/01_DECISION_LOG.md`, which is the NIC-credit *assumption* (A1 in the table above), not this property |
 | A3.2–A3.6 — the rest of the message-protocol category | 5 | **no** | the harness checks the DATA/FWD half of A3 (`a3_1_*`); the request-side half is exercised by the directed tests and the transaction-level reference model, not asserted |
-| A4.1–A4.8 — flow control (credits) | 8 | **no** | **not implemented at all**: there is no router/NIC in this slice (`rtl/nic/` and `rtl/router/` are empty directories; WP §3.8 nic.sv is future scope), so there are no credit counters to bound |
+| A4.1–A4.8 — flow control (credits) | 8 | **no** | **not implemented in this slice**: the NIC and the router landed in steps 4.1/4.2 (`rtl/nic/nic.sv`, `rtl/router/router.sv`) but they are NOT part of the formal harness, so there are no credit counters to bound. The harness's own stand-in interconnect now carries the real per-VC credit of §3.5 (step 5.2), which is what `env_no_dir_oflow` checks |
 | A5.1–A5.4 — bounded liveness | 4 | **no** | not checkable by BMC; the orphan-transient bound is checked in the directed tests and the reference model (WP §5.3, bound *T*) |
 | A6.1–A6.4 — data integrity (L2 array, memory) | 4 | **no** | **not implemented at all**: the slice has no L2 array and no memory tap (`rtl/mem_tap/` is empty; `rtl/l2/` has a bank and an L2 controller, neither in the formal slice); the bank is a single-line stub in the harness |
 | A7 — the four category-level IDs | 4 | **partly** | the harness implements A7 as **15 per-state/per-tile cells** (rows 17–31), not as 4 category IDs; the category-to-cell mapping is 1:many |
 | A8.1–A8.4 — address/routing | 4 | **no** | **not implemented at all**: no NIC and no router in this slice, so there is no home-tile decode or XY turn order to check |
 | I1–I7 — network invariants | 7 | **no** | **not implemented at all**: these are formal-only properties of the router/NIC (XY path, VC preservation, credit invariant, delivery-or-termination, per-VC FIFO ordering, inter-class edge ascent), none of which exist in this slice |
 
-**Counts.** Specification set: 42 bound properties + 7 invariants = 49. Harness subset: 32 asserts + 4 assumptions = 36 cells. These two numbers are **not** comparable — the subset is a strict, published subset, and the gap is itemised above rather than hidden in a count.
+**Counts.** Specification set: 42 bound properties + 7 invariants = 49. Harness subset (the **declared** set of step 5.2): 33 asserts + 5 assumptions = 38 cells; the **last executed run** holds 32 asserts + 4 assumptions = 36 cells. These two numbers are **not** comparable — the subset is a strict, published subset, and the gap is itemised above rather than hidden in a count.
 
 ## 4. The status of the formal item
 
-The formal item is **OPEN**, not green. It is *BMC over the declared assertion subset (rows 1–32 above), under the documented assumptions (A1–A4 above)*, and the K=64 depth is the target — the depth actually reached is reported from the solver's own output, never rounded up.
+The formal item is **OPEN**, not green. It is *BMC over the declared assertion subset (rows 1–33 above), under the documented assumptions (A1–A5 above)*, and the K=64 depth is the target — the depth actually reached is reported from the solver's own output, never rounded up. **Step 5.2 changed the harness (the real credit, the Q29 assume) without re-running it**: the re-run is deferred to the college machine, so the results quoted in `FORMAL_K64.md` are the results of the PRE-5.2 harness and are conditional on the (now removed) `assume(!dir_oflow)`.
 
 See `tb_rtl_evidence/FORMAL_K64.md` for the run's raw output and the depth reached.

@@ -49,6 +49,8 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 40 | The step-4.3 acceptance: the full regression (24 suites, the tile now 4 tests) + lint (52/52 verilator, 58/58 full, 25/25 standalone for the new module) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the tile + the hourly RAM entry | Done | `/tmp/opencode/regress_43.sh` (the 24 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/lint_cpu_tile.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed (the cpu_tile, standalone)` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 4.3 section below |
 | 41 | Step 5.1: the 2x2 `mesh_top` - `rtl/mesh/mesh_top.sv` (new): four `cpu_tile` instances wired into the WP §3.6 2x2 mesh (TILE_ID = 2*X + Y: T0=(0,0) SW, T1=(0,1) NW, T2=(1,0) SE, T3=(1,1) NE; X runs west->east, Y runs south->north); the four corner tie-offs of §3.6 (T0:N,E / T1:S,E / T2:N,W / T3:S,W - the other two ports of every corner are tied off: `in_valid = 0`, `out_ready = 0`, so the router can never put a flit on them and their per-VC output credit stays at 4, which is the observable proof); the four links are ready/valid point-to-point wires (the sender's output credit is its own output-FIFO slot count; the pop is gated by the receiver's `in_ready`); the mesh exposes every tile's core port, memory channel and observability, plus the per-(tile, port, VC) credit-return pulse as the PATH PROOF; the new suite `tb_rtl_evidence/directed_mesh_2x2/` (5 directed tests: the local hit crosses no link, the one-hop remote, the two-hop XY remote, the reverse diagonal, the flags/credits), red-first 5/5 FAIL against a stub mesh, then 5/5 PASS; 5 mutation probes, 5 caught; the router's `comb_link` block was split so that the output pop (the only user of the downstream's `out_ready`) sits in its own `always_comb` - otherwise the mesh's ready path closed a combinational loop through the VC (Verilator UNOPTFLAT) | Done | `make -C tb_rtl_evidence/directed_mesh_2x2 MESH_TOP=/tmp/opencode/mesh_top_stub_pre51.sv` (red-first) ; `make -C tb_rtl_evidence/directed_mesh_2x2` (green) ; `python3 /tmp/opencode/mesh_top_mutations.py` ; `python3 /tmp/opencode/lint_mesh_top.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module mesh_top rtl/pkg/tile_pkg.sv ... rtl/mesh/mesh_top.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/mesh_top_syn.vvp rtl/pkg/tile_pkg.sv ... rtl/mesh/mesh_top.sv` | RED: `** TESTS=5 PASS=0 FAIL=5 SKIP=0                         200300.01           1.39     144436.69  **` (every test: `AssertionError: tile N never got a response`) ; GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0                         10180.01           1.54       6606.03  **` ; MUTATIONS: `MUT-A..MUT-E: CAUGHT` (5/5) ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed (the mesh_top, standalone)` ; VERILATOR: 11 UNUSEDSIGNAL (the allow-list), 0 UNOPTFLAT ; the full blocks are in the Step 5.1 section below |
 | 42 | The step-5.1 acceptance: the full regression (25 suites, the mesh now 5 tests) + lint (52/52 verilator, 58/58 full, 25/25 standalone for the new module) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` build of the mesh + the hourly RAM entry | Done | `/tmp/opencode/regress_51.sh` (the 25 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/lint_mesh_top.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed (the mesh_top, standalone)` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; every suite's `TESTS=` line is in the Step 5.1 section below |
+| 43 | Step 5.2: the formal harness `tb_rtl_evidence/sby_k64/fml_l1_dir.sv` - (a) the **real per-VC credit** of WP §3.5 replaces the R5 stand-in `assume(!dir_oflow)`: `cred[v] = 4 - the mailbox occupancy - the message in flight`, the occupancy comes from the frozen `dir_ctrl.rx_vc_occ_o` (Q28 R-A), a message reserves a credit at its head flit and a credit returns when the directory pops it, so the overrun is an **assert** (`env_no_dir_oflow`); (b) the **Q29 environment assume pair** (`env_q29_dfw_single_0/1`, the deferred half of the Q29 R-B ruling) with a per-requester tracker that is set at a DATAFWD and cleared when the directory consumes it - the tracker counts the message's flits and **never** reads the HEAD bit (the Q32 class); (c) the **merge is packet-atomic**: the old lock (`mf_lock <= (mf0_cnt > 1)`) left a header-alone message unlocked, so the other source's flits interleaved into the directory's single RX reassembler (a deadlock: tile 1 never got its response) - the merge now tracks the message in progress and takes the length from the header's LEN; the new suite `tb_rtl_evidence/directed_fml_l1_dir/` (6 tests, a port-compatible SVA stub because Icarus cannot elaborate the real SVA), red-first 4/6 FAIL against the pre-5.2 harness, then 6/6 PASS; 5 mutation probes, 5 caught | Done | `make -C tb_rtl_evidence/directed_fml_l1_dir HARNESS=/tmp/opencode/f52/fml_pre52.sv` (red-first) ; `make -C tb_rtl_evidence/directed_fml_l1_dir` (green) ; `python3 /tmp/opencode/f52/f52_mutations.py` ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg --top-module fml_l1_dir rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/directory/dir_ctrl.sv /tmp/opencode/f52/sva_head.sv tb_rtl_evidence/sby_k64/fml_l1_dir.sv` | RED: `** TESTS=6 PASS=2 FAIL=4 SKIP=0                              5370.01           0.06      88110.44  **` (T2 `the harness has no per-VC credit model (no cred)`, T4 `the merge has no head decision (no mf_next_head)`, T5 `the harness has no Q29 tracker (no dfw_inflight)`, T6 `the harness does not assert the mailbox overrun (env_no_dir_oflow)`) ; GREEN: `** TESTS=6 PASS=6 FAIL=0 SKIP=0                             14640.01           0.17      87727.17  **` ; MUTATIONS: `MUT-A..MUT-E: CAUGHT` (5/5) ; VERILATOR: `exit 0` (the warning census 78 -> 69; the `rx_vc_occ_o` PINMISSING and all 4 WIDTHTRUNC are gone, the 4 remaining WIDTHEXPAND are pre-existing) ; the full blocks are in the Step 5.2 section below |
+| 44 | The step-5.2 acceptance: the full regression (26 suites, the new fml_l1_dir suite among them) + lint (52/52 verilator, 58/58 full) + FROZEN (3/3) + the gate (137/137) + the hourly RAM entry ; the declared formal cell list is published (33 asserts + 5 assumes = 38 cells) against the last executed run (32 + 4 = 36) and the college-machine re-run is **deferred** | Done | `/tmp/opencode/regress_52.sh` (the 26 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; RAM: `2026-12-06 13:28:14 | step 5.2 round: ...` ; every suite's `TESTS=` line is in the Step 5.2 section below |
 
 
 ## G1-explorer block (verbatim)
@@ -8612,6 +8614,358 @@ design, and the mutation script expects 20/20.)
 - **The memory tap stays outside the synthesisable mesh** - the parent owns the backing stores
   (step 6.1 connects them to the FPGA's DDR).
 
+### Step 5.2 - the formal harness: the real per-VC credit + the Q29 environment assume
+
+One commit on `rtl-build` (nothing pushed; `origin/main` is still `ca52bd3`):
+
+| commit | what |
+|---|---|
+| (this commit) | `step 5.2: formal harness updated for real credits + Q29 assume (college-machine re-run deferred)` - `tb_rtl_evidence/sby_k64/fml_l1_dir.sv` (the harness), the new suite `tb_rtl_evidence/directed_fml_l1_dir/`, `tb_rtl_evidence/FORMAL_SCOPE.md`, `tb_rtl_evidence/SUMMARY.md`, this section and the RAM entry |
+
+**What this step does NOT do.** It does not run the formal tool (no `sby` / `yosys` / `boolector` on this
+host): the harness is *updated and behaviourally verified*, and the **formal re-run is deferred to the
+college machine**. The BMC numbers quoted in `tb_rtl_evidence/FORMAL_K64.md` are still the numbers of
+the PRE-5.2 harness and are still conditional on the (now removed) `assume(!dir_oflow)`. What changed
+here is the **model**, not the **results** - and the cell list is published in
+`tb_rtl_evidence/FORMAL_SCOPE.md` as *declared* (33 asserts + 5 assumes = 38 cells) against the *last
+executed run* (32 asserts + 4 assumes = 36 cells).
+
+**The fence.** `tb_rtl_evidence/sby_k64/sva_l1_dir.sv` is **NOT touched** by this commit - the Q29
+property `A_DATAFWD_SINGLE` and the Q29 ruling in `QUESTIONS.md` stay as they are. The worktree copy
+of that file carries a concurrent (B5) diff that is not part of this step; the proof that the fence
+held is in the commit's file list below (`git show --name-status --format='' HEAD` lists
+`fml_l1_dir.sv` and **not** `sva_l1_dir.sv`).
+
+#### 1. The real per-VC credit replaces the R5 stand-in assumption
+
+WP §3.5, normative - quoted:
+
+> **Flow control.** Credit-based per VC: 4-bit credit counter initialised to the downstream FIFO depth
+> of 4. ... A flit is transmitted only when a credit is available; a credit returns when the downstream
+> FIFO advances. Buffer occupancy is therefore always ≤ depth.
+
+The old harness had **no** credit model: it assumed `!dir_oflow` (the R5 stand-in, a state-space
+restriction, not a proof) and therefore could not tell an RTL defect from a corrupted FIFO. The new
+harness computes the credit the way the accepted NIC does (`rtl/nic/nic.sv`, the §3.5 rule):
+
+```systemverilog
+  // cred[v] = 4 - (the mailbox occupancy) - (the message in flight)
+  logic [7:0]           dir_rx_vc_occ   [NUM_VCS];  // the mailbox occupancy
+  logic [CREDIT_W-1:0]  cred            [NUM_VCS];  // the per-VC credit
+```
+
+- the occupancy comes from the **frozen** directory itself: `dir_ctrl.rx_vc_occ_o` (the Q28 R-A
+  observability, per-VC RX occupancy) is now wired into the harness;
+- a message **reserves** one credit at its **head flit** (`cred_n[mf_next_vc] -= 1`);
+- a credit **returns** when the mailbox shrinks - i.e. when the directory pops the message
+  (`if (dir_rx_vc_occ[v] < dir_rx_vc_occ_q[v]) cred_n[v] += 1`);
+- a source whose next header's VC has no credit is **not drained** (`mf0_cred_ok` / `mf1_cred_ok`).
+
+With that model the mailbox can no longer overrun, so the overrun is an **assert**, not an assumption:
+
+```systemverilog
+    env_no_ovf: assert (!ovf);
+    env_no_dir_oflow: assert (!dir_oflow);   // was: env_dir_credit: assume (!dir_oflow);
+```
+
+#### 2. The Q29 environment assume (the deferred half of the ruling)
+
+QUESTIONS.md, Q29 confirmation (ruling R-B, *applied, interim*):
+
+> The formal *assume* (the environment never issues a second DATAFWD for the same line) is **deferred
+> to the college machine** - until it is added, the SVA states the property but the unconstrained
+> environment may violate it.
+
+That deferred half is **here**:
+
+```systemverilog
+    if (l1_0_sends_dfw) env_q29_dfw_single_0: assume (!dfw_inflight[0]);
+    if (l1_1_sends_dfw) env_q29_dfw_single_1: assume (!dfw_inflight[1]);
+```
+
+`dfw_inflight[v]` is set when requester *v* issues a DATAFWD and cleared when the **directory consumes**
+it - the same observation the SVA's `dfw_pop` uses (the directory takes the head of its RX mailbox only
+in `DIR_FWD_WAIT`). The slice carries ONE line, so "per line" is implied (the same scope as the SVA's
+counter).
+
+**The tracker never reads the HEAD bit.** The first draft classified the L1's flit stream by the HEAD
+bit and fired falsely on body flits (the HEAD bit of a body flit is *line data* - the Q32 class of bug).
+The harness now counts the flits of the message instead (`l1_0_msg_left` / `l1_1_msg_left`), so only a
+real header is ever classified:
+
+```systemverilog
+  assign l1_0_is_hdr = l1_0_req_valid && (l1_0_msg_left == 6'd0);
+```
+
+#### 3. The merge is now packet-atomic (a deadlock found and fixed)
+
+The old merge locked the source **by the pre-drain count** (`mf_lock <= (mf0_cnt > 1)`). A message
+whose **header** arrived alone (`mf0_cnt == 1`) therefore left the merge **unlocked**, and the other
+source's flits interleaved into the directory's single RX reassembler. The symptom was a **deadlock**:
+tile 1 never got its response. The merge now tracks the **message in progress**:
+
+```systemverilog
+  logic        mf_msg_active;   // a message is in progress
+  logic        mf_msg_src;      // its source (0 or 1)
+  logic [5:0]  mf_msg_left;     // the body flits still to come
+```
+
+- the **header** takes the drain and sets `mf_msg_left = LEN - 1` (the LEN comes from the header - the
+  HEAD bit of a body flit is never read);
+- the source that sent the header keeps the drain until the message's last body flit has gone out, so
+  the directory's reassembler never sees two sources inside one message;
+- the message is complete when `mf_msg_left` reaches 1, and the other source goes next.
+
+The merge's index widths were also narrowed (`mf0_wr/mf0_rd/mf1_wr/mf1_rd` 7 -> 6 bits, the counts stay
+7-bit): `MF_DEPTH = 64` needs a 6-bit index, and a 7-bit index made the (unused) upper bits a lint
+warning.
+
+#### 4. The directed suite - `tb_rtl_evidence/directed_fml_l1_dir/`
+
+The harness cannot be elaborated by Icarus (the real `sva_l1_dir.sv:108` uses an explicit cast that
+Icarus rejects, and `$past` in an immediate assert is unsupported), so the verification vehicle of this
+step is **a port-compatible SVA stub** (`sva_l1_dir_stub.sv`) + a cocotb suite against the real harness.
+The stub carries the **ports**, not the properties - the properties are the college machine's job.
+
+| test | what it checks |
+|---|---|
+| T1_coherence | the two L1s and the directory still agree end to end (write, read, shared, exclusive) |
+| T2_credit_accounting | the credit is spent at a message's head and comes back when the directory pops it; the per-VC minimum is observed |
+| T3_mailbox_bounds | the directory's RX mailbox never overruns (`env_no_dir_oflow` holds) |
+| T4_merge_packet_atomic | the merge does not interleave two sources inside one message and never flags a body flit as a header |
+| T5_q29_tracker | the Q29 tracker is set at a DATAFWD and cleared when the directory consumes it |
+| T6_formal_cells | the declared formal cells are present: `env_no_dir_oflow` (an assert), `env_q29_dfw_single_0/1` (assumes), no `env_dir_credit` |
+
+T4's data pattern is chosen so that **every** 64-bit chunk of the line has bit 41 set - the HEAD bit of
+a body flit is then line data, so a merge that took the head flag from the flit would flag every body
+flit as a header (the Q32 class of bug). This is what makes the head decision observable.
+
+##### RED (test first) - against the pre-5.2 harness
+
+```
+$ cd tb_rtl_evidence/directed_fml_l1_dir && rm -rf sim_build results.xml && make HARNESS=/tmp/opencode/f52/fml_pre52.sv
+    1580.00ns INFO     cocotb.regression                  test_fml_l1_dir.test_T1_coherence passed
+    1620.00ns WARNING  cocotb.regression                  test_fml_l1_dir.test_T2_credit_accounting failed
+AssertionError: the harness has no per-VC credit model (no `cred`): the R5 stand-in `assume(!dir_oflow)` is still in place
+    5290.01ns INFO     cocotb.regression                  test_fml_l1_dir.test_T3_mailbox_bounds passed
+    5330.01ns WARNING  cocotb.regression                  test_fml_l1_dir.test_T4_merge_packet_atomic failed
+AssertionError: the merge has no head decision (no `mf_next_head`): it cannot tell a header from a body flit - the HEAD bit of a body flit is line data (the Q32 class of bug)
+    5370.01ns WARNING  cocotb.regression                  test_fml_l1_dir.test_T5_q29_tracker failed
+AssertionError: the harness has no Q29 tracker (no `dfw_inflight`): the Q29 environment assume is still deferred
+    5370.01ns WARNING  cocotb.regression                  test_fml_l1_dir.test_T6_formal_cells failed
+AssertionError: the harness does not assert the mailbox overrun (env_no_dir_oflow)
+                                                        ** TESTS=6 PASS=2 FAIL=4 SKIP=0                              5370.01           0.06      88110.44  **
+$ echo $?
+2
+```
+
+(The baseline is HEAD's `fml_l1_dir.sv`, extracted with `git show HEAD:tb_rtl_evidence/sby_k64/fml_l1_dir.sv`;
+T1 and T3 pass on it - the old harness's behaviour is still correct for them.)
+
+##### GREEN - against the new harness
+
+```
+$ cd tb_rtl_evidence/directed_fml_l1_dir && rm -rf sim_build results.xml && make
+    1580.00ns INFO     cocotb.regression                  test_fml_l1_dir.test_T1_coherence passed
+    4250.00ns INFO     cocotb.regression                  test_fml_l1_dir.test_T2_credit_accounting passed
+    7920.01ns INFO     cocotb.regression                  test_fml_l1_dir.test_T3_mailbox_bounds passed
+   12250.01ns INFO     cocotb.regression                  test_fml_l1_dir.test_T4_merge_packet_atomic passed
+   14640.01ns INFO     cocotb.regression                  test_fml_l1_dir.test_T5_q29_tracker passed
+   14640.01ns INFO     cocotb.regression                  test_fml_l1_dir.test_T6_formal_cells passed
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                             14640.01           0.17      87727.17  **
+$ echo $?
+0
+```
+
+##### The mutation probes (5/5 caught)
+
+```
+$ python3 /tmp/opencode/f52/f52_mutations.py
+MUT-A: CAUGHT  | the merge takes the head flag from the flit (the Q32 class) | TESTS=6 PASS=4 FAIL=2 | test_T2_credit_accounting, test_T4_merge_packet_atomic | the VC_REQ credit never dropped (min [4, 4, 3, 4])
+MUT-B: CAUGHT  | the credit never returns | TESTS=6 PASS=2 FAIL=4 | test_T2_credit_accounting, test_T3_mailbox_bounds, test_T4_merge_packet_atomic, test_T5_q29_tracker | tile 1 got no response (wanted 1, saw 0)
+MUT-C: CAUGHT  | the credit is never spent | TESTS=6 PASS=3 FAIL=3 | test_T2_credit_accounting, test_T4_merge_packet_atomic, test_T5_q29_tracker | the VC_REQ credit never dropped (min [4, 4, 4, 4])
+MUT-D: CAUGHT  | the Q29 tracker never clears | TESTS=6 PASS=5 FAIL=1 | test_T5_q29_tracker | the Q29 tracker is still busy (3)
+MUT-E: CAUGHT  | the merge's message length is off by one | TESTS=6 PASS=5 FAIL=1 | test_T2_credit_accounting | the VC_REQ credit never dropped (min [4, 4, 3, 4])
+MUTATION RESULT: 5/5 caught
+$ echo $?
+0
+```
+
+| mutant | what it breaks | caught by |
+|---|---|---|
+| MUT-A | the merge takes its head flag from the flit (the old merge, the Q32 class) | T2 (the credit is spent on every body flit and never comes back) + T4 (a body flit is flagged as a header) |
+| MUT-B | the credit never returns (the mailbox shrink does not give it back) | T2, T3, T4, T5 (the VC runs dry and tile 1 never gets its response) |
+| MUT-C | the credit is never spent | T2, T4, T5 (the credit accounting is meaningless) |
+| MUT-D | the Q29 tracker never clears | T5 (the tracker stays busy) |
+| MUT-E | the merge's message length is off by one (it swallows the next header) | T2 (the credit is spent on the wrong message) |
+
+Each mutant is injected into a **copy** of the harness under `/tmp/opencode/f52/mut/` - the committed
+file is never touched.
+
+#### The harness's own lint
+
+The harness is not in `lint/coding_rules.json`'s module list (the canonical 25-rule set covers
+`l1_mesi_ctrl` and `dir_ctrl`), so it is checked with Verilator on its own - the same tool and the same
+flags as every other module:
+
+```
+$ verilator --lint-only -Wall -Wno-fatal -Irtl/pkg --top-module fml_l1_dir rtl/pkg/tile_pkg.sv rtl/l1/l1_mesi_ctrl.sv rtl/directory/dir_ctrl.sv /tmp/opencode/f52/sva_head.sv tb_rtl_evidence/sby_k64/fml_l1_dir.sv
+$ echo $?
+0
+```
+
+The warning census (the same command on the pre-5.2 harness in brackets):
+
+```
+      1 %Warning-DECLFILENAME          [ 2]
+     27 %Warning-PINCONNECTEMPTY      [27]
+      7 %Warning-PINMISSING            [ 8]   <- the 8th was rx_vc_occ_o (now wired)
+      1 %Warning-PROCASSINIT           [ 1]
+      1 %Warning-SYNCASYNCNET          [ 1]
+     13 %Warning-UNUSEDPARAM           [16]
+     15 %Warning-UNUSEDSIGNAL          [15]
+      4 %Warning-WIDTHEXPAND           [ 4]   <- all 4 are PRE-EXISTING (2 in the sva, 2 in the harness)
+$ echo $?
+0
+```
+
+The 4 `WIDTHEXPAND` are:
+
+```
+%Warning-WIDTHEXPAND: /tmp/opencode/f52/sva_head.sv:84:33: Operator GTE expects 32 bits on the LHS, but LHS's VARREF 'dir_owner' generates 2 bits.
+%Warning-WIDTHEXPAND: tb_rtl_evidence/sby_k64/fml_l1_dir.sv:181:21: Operator GTE expects 32 bits on the LHS, but LHS's VARREF 'mf0_cnt' generates 7 bits.
+%Warning-WIDTHEXPAND: tb_rtl_evidence/sby_k64/fml_l1_dir.sv:186:21: Operator GTE expects 32 bits on the LHS, but LHS's VARREF 'mf1_cnt' generates 7 bits.
+%Warning-WIDTHEXPAND: tb_rtl_evidence/sby_k64/fml_l1_dir.sv:419:45: Operator EQ expects 8 bits on the RHS, but RHS's VARREF 'dir_req_tile' generates 2 bits.
+```
+
+The step **reduced** the warning count (78 -> 69) and removed the `rx_vc_occ_o` `PINMISSING` and all 4
+`WIDTHTRUNC`. The remaining 4 `WIDTHEXPAND` are **pre-existing** (they are in the baseline too) and the
+harness is a *formal* file, not a synthesisable RTL module - the canonical lint gate
+(`python3 lint/check_rules.py --verilator` = 52/52 and `python3 lint/check_rules.py` = 58/58) does not
+cover it and is unchanged by this step.
+
+#### The cell counts (declared vs the last executed run)
+
+| | asserts | assumptions | cells |
+|---|---|---|---|
+| the last executed run (`FORMAL_K64.md`) | 32 | 4 | 36 |
+| the **declared** set of step 5.2 | **33** | **5** | **38** |
+
+- **+1 assert**: `env_no_dir_oflow` (the overrun is checked, not assumed).
+- **+2 assumptions, -1 assumption**: `env_q29_dfw_single_0/1` are added; `env_dir_credit` is removed.
+- The `sva_l1_dir.sv` property cells (31) are unchanged - the file is fenced.
+
+`tb_rtl_evidence/FORMAL_SCOPE.md` now publishes the new IDs (row 33 = `env_no_dir_oflow`, A4/A5 = the
+Q29 pair, with the "what becomes unproven if this assumption is false" text) and says explicitly that
+the 38 cells are **declared, not yet executed**.
+
+#### The step-5.2 acceptance - the full regression (26 suites)
+
+```
+$ /tmp/opencode/regress_52.sh
+===== l1_array (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                            4790.01           0.05      95734.99  **
+===== dir_array (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                            9828.00           0.12     100358.67  **
+===== dir_evict (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                                             20797.00           0.25      82436.83  **
+===== intra_tile_mux (12) =====
+                                                        ** TESTS=12 PASS=12 FAIL=0 SKIP=0                                              3612.01           0.04      89181.75  **
+===== intra_tile_mux 4x4 (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                    131.00           0.00      46239.07  **
+===== l1_tile_mux joint (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                                   1250.00           0.02      59971.82  **
+===== mem_adapter (9) =====
+                                                        ** TESTS=9 PASS=9 FAIL=0 SKIP=0                                             1750.01           0.02     116242.36  **
+===== mem_tap (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              430.01           0.00      94519.98  **
+===== l2_arb (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                                              1640.00           0.02      94496.36  **
+===== dfw_dup (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                530.00           0.01      91215.44  **
+===== b10_putm (3) =====
+                                                        ** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1610.00           0.01     133212.04  **
+===== owner_evict (2) =====
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                                2440.00           0.03      77589.01  **
+===== upgrade_race (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                                     1550.00           0.02      98901.19  **
+===== vc0_fifo (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                        1110.00           0.02      62915.57  **
+===== nic (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                     1120.01           0.01      95148.32  **
+===== router (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                     3340.01           0.30      11300.84  **
+===== cpu_tile (4) =====
+                                                        ** TESTS=4 PASS=4 FAIL=0 SKIP=0                          2810.01           0.17      16437.42  **
+===== mesh_2x2 (5) =====
+                                                        ** TESTS=5 PASS=5 FAIL=0 SKIP=0                         10180.01           1.51       6723.67  **
+===== fml_l1_dir (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                             14640.01           0.16      90520.18  **
+===== tb/directed bank (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                           1080.00           0.01      88147.55  **
+===== tb/directed joint_direct (7) =====
+                                                        ** TESTS=7 PASS=7 FAIL=0 SKIP=0                                              8710.01           0.12      74147.25  **
+===== tb/directed joint_mem (6) =====
+                                                        ** TESTS=6 PASS=6 FAIL=0 SKIP=0                                  2380.00           0.03      92565.79  **
+===== smoke test_clocked (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                 52.00           0.00      35270.58  **
+===== smoke test_smoke (1) =====
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0                  1.00           0.00       1252.19  **
+===== f1_forward (1 PASS + 2 expected FAIL) =====
+                                                        AssertionError: NEG1: FWD_GETS present - skip-fault not present
+                                                        AssertionError: NEG2: dirty bit [39]=0 - dirty fault not present
+                                                        ** TESTS=3 PASS=1 FAIL=2 SKIP=0                                     2040.01           0.03      72338.82  **
+===== f2_f8 (8) =====
+                                                        ** TESTS=8 PASS=8 FAIL=0 SKIP=0                                5810.02           0.08      74084.82  **
+===== mutations (20) =====
+variant          positive  neg_skip_fwd neg_dirty_bit          race      vc0_fifo
+baseline             PASS          FAIL          FAIL          PASS          PASS
+MUT-B                FAIL          FAIL          PASS          PASS          PASS
+MUT-C                FAIL          PASS          FAIL          FAIL          FAIL
+MUT-D                PASS          FAIL          FAIL          FAIL          FAIL
+MUTATIONS: 20/20 expected
+===== lint (verilator) =====
+RESULT: PASS - 52/52 coding-rule checks passed
+===== lint (full) =====
+RESULT: PASS - 58/58 coding-rule checks passed
+===== FROZEN md5 =====
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+===== gate =====
+RESULT: PASS - 137/137 checks passed
+```
+
+(The `f1_forward` suite's two FAILs are its two EXPECTED negative controls - the suite exits 2 by
+design, and the mutation script expects 20/20.)
+
+#### The known limits of this step (not fixed here)
+
+- **The formal re-run is deferred to the college machine** - there is no `sby` / `yosys` / `boolector`
+  on this host. The BMC results in `FORMAL_K64.md` are the PRE-5.2 results and are still conditional on
+  the removed `assume(!dir_oflow)`; `SUMMARY.md` says so in the same words.
+- **The harness cannot be elaborated by Icarus** - the real `sva_l1_dir.sv:108` needs an explicit cast
+  that Icarus rejects ("This assignment requires an explicit cast") and `$past` in an immediate assert
+  is unsupported. The directed suite therefore uses a **port-compatible stub** of the SVA. The stub
+  proves the harness's *ports* and the harness's *behaviour*; it does **not** prove the properties
+  (that is the college machine's job).
+- **The pre-existing HEAD-based assumptions fire as Icarus "ERROR:" lines in the simulation** (the
+  green run prints exactly one: `ERROR: ../sby_k64/fml_l1_dir.sv:420:` = `env_unblk_installed`). The
+  reason is structural: `env_dir_rx_msg`, `env_dir_dst` and `env_unblk_installed` test the HEAD bit of
+  the flit, and in a *simulation* a body flit's data can have bit 41 set. They are **left untouched**
+  on purpose - loosening them would change the state space that the college machine's re-run must
+  cover, and the assumption list is a published contract.
+- **The directory's stale-UNBLOCK wart stays** (the frozen `dir_ctrl.sv`): in `DIR_E` an incoming
+  `MSG_UNBLOCK` is a "stale, no-op" that is **not** popped, and because the pop arbitration is a fixed
+  priority RESP > INV > FWD > REQ, a stale UNBLOCK in VC_RESP blocks every other VC; a later
+  `DIR_MEM_WAIT` then waits for ever for a matching UNBLOCK. Pre-existing, not fixable here
+  (`rtl/directory/dir_ctrl.sv` is byte-frozen), and the directed suite stays off that path (one remote
+  transaction per home directory per test).
+- **The formal harness is a 2-tile, single-line slice** - the WP's A4 (credits), A6 (data integrity),
+  A8 (addressing) and I1-I7 (network invariants) are still not in it; the harness's own credit model
+  now covers the *credit* part of A4 for the directory's mailbox only.
+
+
 Step 3.1 accepted by supervisor 2026-12-04.
 
-Holding for supervisor release of step 5.1.
+Holding for supervisor release of step 5.2.

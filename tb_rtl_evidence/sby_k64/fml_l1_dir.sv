@@ -72,22 +72,99 @@ module fml_l1_dir import tile_pkg::*; (
   localparam int MF_DEPTH = 64;
   logic [FLIT_W-1:0] mf0 [MF_DEPTH];
   logic [FLIT_W-1:0] mf1 [MF_DEPTH];
-  logic [6:0] mf0_wr, mf0_rd, mf0_cnt;
-  logic [6:0] mf1_wr, mf1_rd, mf1_cnt;
-  logic mf_rr, mf_lock, mf_sel;
+  logic [5:0] mf0_wr, mf0_rd;      // the array index (MF_DEPTH = 64)
+  logic [5:0] mf1_wr, mf1_rd;
+  logic [6:0] mf0_cnt;
+  logic [6:0] mf1_cnt;
+  logic mf_rr;                       // the round robin between the messages
   logic dir_req_valid;
   logic [FLIT_W-1:0] dir_req_flit;
   logic drain0, drain1, ovf;
+
+  // ── the per-VC credit (WP §3.5) ─────────────────────────────────────────
+  // The downstream of the L1 traffic is the directory's RX mailbox: 4 entries
+  // per VC (RXQ_DEPTH). dir_ctrl exports its per-VC occupancy (the Q28 R-A
+  // observability rx_vc_occ_o), so the credit is exact:
+  //
+  //   cred[v] = 4 - (the mailbox occupancy) - (the message in flight)
+  //
+  // A message entering the directory reserves one credit (at its head flit);
+  // a credit returns when the directory pops the message (the mailbox shrinks).
+  // This is the NIC's credit logic (rtl/nic/nic.sv:195-213, §3.5: "a flit is
+  // transmitted only when a credit is available; a credit returns when the
+  // downstream FIFO advances") mirrored in the harness, and it REPLACES the
+  // provisional `assume(!dir_oflow)` of R5: the mailbox can no longer overrun,
+  // so the overrun is an ASSERT now (env_no_dir_oflow).
+  logic [7:0]           dir_rx_vc_occ   [NUM_VCS];  // the mailbox occupancy
+  logic [7:0]           dir_rx_vc_occ_q [NUM_VCS];  // the previous value
+  logic [CREDIT_W-1:0]  cred            [NUM_VCS];  // the per-VC credit
+  logic [CREDIT_W-1:0]  cred_n          [NUM_VCS];
+  logic                 mf_next_head;                // the flit out starts a message
+  logic [1:0]           mf_next_vc;                  // its VC
+  logic [1:0]           mf0_vc, mf1_vc;              // the next header's VC
+  logic                 mf0_cred_ok, mf1_cred_ok;    // that VC has a credit
+
+  // ── the message in progress (the merge is packet-atomic) ────────────────
+  // The merge drains ONE message at a time: the source that sent the header
+  // keeps the drain until the message's last body flit has gone out, so the
+  // directory's single RX reassembler never sees two sources inside one
+  // message. The length comes from the LEN in the HEADER - the HEAD bit of a
+  // BODY flit is line data (the Q32 class of bug), so it is never read.
+  logic        mf_msg_active;   // a message is in progress
+  logic        mf_msg_src;      // its source (0 or 1)
+  logic [5:0]  mf_msg_left;     // the body flits still to come
+
   always_comb begin
+    // the next flit of a source is always a HEADER (the merge consumes a
+    // source's flits in order and a message is complete before the next one
+    // starts), so its VC field may be read
+    mf0_vc = '0;
+    mf1_vc = '0;
+    if (mf0_cnt != 0) mf0_vc = mf0[mf0_rd][HDR_VC_HI:HDR_VC_LO];
+    if (mf1_cnt != 0) mf1_vc = mf1[mf1_rd][HDR_VC_HI:HDR_VC_LO];
+    mf0_cred_ok = (mf0_cnt == 0) || (cred[mf0_vc] != '0);
+    mf1_cred_ok = (mf1_cnt == 0) || (cred[mf1_vc] != '0);
+
     drain0 = 1'b0;
     drain1 = 1'b0;
-    if (mf_lock) begin
-      if (mf_sel == 1'b0 && mf0_cnt != 0)      drain0 = 1'b1;
-      else if (mf_sel == 1'b1 && mf1_cnt != 0) drain1 = 1'b1;
-    end else if (mf0_cnt != 0 && (mf_rr == 1'b0 || mf1_cnt == 0)) begin
+    if (mf_msg_active) begin
+      // the message in progress owns the drain
+      if (mf_msg_src == 1'b0) drain0 = (mf0_cnt != 0);
+      else                    drain1 = (mf1_cnt != 0);
+    end else if (mf0_cnt != 0 && mf0_cred_ok &&
+                 (mf_rr == 1'b0 || mf1_cnt == 0 || !mf1_cred_ok)) begin
       drain0 = 1'b1;
-    end else if (mf1_cnt != 0) begin
+    end else if (mf1_cnt != 0 && mf1_cred_ok) begin
       drain1 = 1'b1;
+    end
+
+    // the next flit starts a message iff no message is in progress; its VC
+    // comes from the header (never from a body flit)
+    mf_next_head = !mf_msg_active && (drain0 || drain1);
+    mf_next_vc   = drain0 ? mf0_vc : mf1_vc;
+  end
+
+  // the credit counters: a pop returns one credit, a message entering takes one
+  always_comb begin
+    for (int v = 0; v < NUM_VCS; v++) begin
+      cred_n[v] = cred[v];
+      if (dir_rx_vc_occ[v] < dir_rx_vc_occ_q[v]) cred_n[v] = cred_n[v] + 1'b1;
+    end
+    if ((drain0 || drain1) && mf_next_head)
+      cred_n[mf_next_vc] = cred_n[mf_next_vc] - 1'b1;
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      for (int v = 0; v < NUM_VCS; v++) begin
+        cred[v]            <= CREDIT_W'(VC_DEPTH);
+        dir_rx_vc_occ_q[v] <= 8'd0;
+      end
+    end else begin
+      for (int v = 0; v < NUM_VCS; v++) begin
+        cred[v]            <= cred_n[v];
+        dir_rx_vc_occ_q[v] <= dir_rx_vc_occ[v];
+      end
     end
   end
 
@@ -95,7 +172,7 @@ module fml_l1_dir import tile_pkg::*; (
     if (!rst_n) begin
       mf0_wr <= '0; mf0_rd <= '0; mf0_cnt <= '0;
       mf1_wr <= '0; mf1_rd <= '0; mf1_cnt <= '0;
-      mf_rr <= 1'b0; mf_lock <= 1'b0; mf_sel <= 1'b0;
+      mf_rr <= 1'b0; mf_msg_active <= 1'b0; mf_msg_src <= 1'b0; mf_msg_left <= '0;
       dir_req_valid <= 1'b0; dir_req_flit <= '0; ovf <= 1'b0;
     end else begin
       if (l1_0_req_valid) begin
@@ -109,20 +186,29 @@ module fml_l1_dir import tile_pkg::*; (
         if (mf1_cnt >= MF_DEPTH - 1) ovf <= 1'b1;
       end
 
-      if (drain0) begin
+      if (drain0 || drain1) begin
         dir_req_valid <= 1'b1;
-        dir_req_flit  <= mf0[mf0_rd];
-        mf0_rd <= mf0_rd + 1'b1;
-        mf_rr  <= 1'b1; mf_sel <= 1'b0; mf_lock <= (mf0_cnt > 1);
-      end else if (drain1) begin
-        dir_req_valid <= 1'b1;
-        dir_req_flit  <= mf1[mf1_rd];
-        mf1_rd <= mf1_rd + 1'b1;
-        mf_rr  <= 1'b0; mf_sel <= 1'b1; mf_lock <= (mf1_cnt > 1);
+        dir_req_flit  <= drain0 ? mf0[mf0_rd] : mf1[mf1_rd];
+        if (drain0) mf0_rd <= mf0_rd + 1'b1;
+        else        mf1_rd <= mf1_rd + 1'b1;
+        if (mf_msg_active) begin
+          // a body flit of the message in progress
+          mf_msg_left <= mf_msg_left - 1'b1;
+          if (mf_msg_left == 6'd1) begin
+            mf_msg_active <= 1'b0;      // the message is complete
+            mf_rr <= ~mf_msg_src;       // the other source goes next
+          end
+        end else begin
+          // a header: the LEN says how many body flits follow it
+          mf_msg_src    <= drain0 ? 1'b0 : 1'b1;
+          mf_msg_left   <= (drain0 ? mf0[mf0_rd][HDR_LEN_HI:HDR_LEN_LO]
+                                   : mf1[mf1_rd][HDR_LEN_HI:HDR_LEN_LO]) - 6'd1;
+          mf_msg_active <= ((drain0 ? mf0[mf0_rd][HDR_LEN_HI:HDR_LEN_LO]
+                                    : mf1[mf1_rd][HDR_LEN_HI:HDR_LEN_LO]) != 6'd1);
+        end
       end else begin
         dir_req_valid <= 1'b0;
         dir_req_flit  <= '0;
-        mf_lock <= 1'b0;
       end
 
       mf0_cnt <= mf0_cnt + (l1_0_req_valid ? 7'd1 : 7'd0)
@@ -167,6 +253,7 @@ module fml_l1_dir import tile_pkg::*; (
     .sharers_o(dir_sharers), .dline_o(dir_dline),
     .pending_op_o(dir_pending_op), .req_tile_o(dir_req_tile),
     .rxq_empty_o(dir_rxq_empty), .rx_msg_o(dir_rx_msg), .rx_src_o(dir_rx_src),
+    .rx_vc_occ_o({dir_rx_vc_occ[3], dir_rx_vc_occ[2], dir_rx_vc_occ[1], dir_rx_vc_occ[0]}),
     .rx_oflow_o(dir_oflow), .tx_oflow_o(), .dtr_busy(dtr_busy)
   );
 
@@ -231,14 +318,81 @@ module fml_l1_dir import tile_pkg::*; (
     .l1_1_dispatch(l1_1_dispatch), .l1_1_rx_msg(l1_1_rx_msg)
   );
 
+  // ── the Q29 tracker: a DATAFWD in flight, per requester ──────────────────
+  // Q29 (interim, reject-with-error): at most one DATAFWD may be in flight
+  // per line per requester. The RTL drops a duplicate with an $error
+  // (A_DATAFWD_SINGLE in rtl/directory/dir_ctrl.sv) and the SVA states the
+  // property (sva_l1_dir.sv: A_DATAFWD_SINGLE). The environment side - the
+  // assume that a requester never issues the second DATAFWD - was deferred to
+  // the college machine (QUESTIONS.md, Q29) and is HERE now; the formal
+  // re-run is deferred to the college machine.
+  // The slice carries ONE line, so "per line" is implied (the same scope as
+  // the SVA's counter). The flag is set when the requester issues the DATAFWD
+  // and cleared when the directory consumes it - the directory takes the head
+  // of its RX mailbox only in DIR_FWD_WAIT (rtl/directory/dir_ctrl.sv:295),
+  // which is the observation the SVA's `dfw_pop` uses.
+  logic [1:0] dfw_inflight;     // per requester: a DATAFWD is in flight
+  logic       l1_0_sends_dfw, l1_1_sends_dfw;
+
+  // ── the L1 flit streams: a header is a header ────────────────────────────
+  // The L1 emits a message as a header followed by (LEN-1) body flits; the
+  // HEAD bit of a BODY flit is line data (the Q32 class of bug), so the
+  // harness counts the flits of the message instead of trusting the HEAD bit.
+  // (The same discipline as the merge above.)
+  logic [5:0] l1_0_msg_left, l1_1_msg_left;
+  logic       l1_0_is_hdr, l1_1_is_hdr;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      l1_0_msg_left <= 6'd0;
+      l1_1_msg_left <= 6'd0;
+    end else begin
+      if (l1_0_req_valid) begin
+        if (l1_0_msg_left == 6'd0)
+          l1_0_msg_left <= l1_0_req_flit[HDR_LEN_HI:HDR_LEN_LO] - 6'd1;
+        else
+          l1_0_msg_left <= l1_0_msg_left - 6'd1;
+      end
+      if (l1_1_req_valid) begin
+        if (l1_1_msg_left == 6'd0)
+          l1_1_msg_left <= l1_1_req_flit[HDR_LEN_HI:HDR_LEN_LO] - 6'd1;
+        else
+          l1_1_msg_left <= l1_1_msg_left - 6'd1;
+      end
+    end
+  end
+
+  assign l1_0_is_hdr = l1_0_req_valid && (l1_0_msg_left == 6'd0);
+  assign l1_1_is_hdr = l1_1_req_valid && (l1_1_msg_left == 6'd0);
+
+  always_comb begin
+    l1_0_sends_dfw = l1_0_is_hdr && (l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO] == 4'd10);
+    l1_1_sends_dfw = l1_1_is_hdr && (l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO] == 4'd10);
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      dfw_inflight <= 2'b00;
+    end else begin
+      // the directory consumed the DATAFWD: that requester's episode is over
+      if (dir_state == DIR_FWD_WAIT && !dir_rxq_empty && dir_rx_msg == MSG_DATAFWD) begin
+        if (dir_rx_src == 2'd0) dfw_inflight[0] <= 1'b0;
+        else                   dfw_inflight[1] <= 1'b0;
+      end
+      // a requester issues a DATAFWD
+      if (l1_0_sends_dfw) dfw_inflight[0] <= 1'b1;
+      if (l1_1_sends_dfw) dfw_inflight[1] <= 1'b1;
+    end
+  end
+
   // Environment sanity: the stand-in interconnect must not drop flits.
   always_ff @(posedge clk) if (rst_n) begin
     env_no_ovf: assert (!ovf);
-    // The real NIC credit-gates the directory's mailbox. The slice has no NIC,
-    // so constrain the environment to the contract that would make the mailbox
-    // never overrun; otherwise the harness can corrupt the FIFO and manufacture
-    // a false counterexample.
-    env_dir_credit: assume (!dir_oflow);
+    // The directory's mailbox can no longer overrun: the harness's per-VC
+    // credit (§3.5, above) gates every message that enters the directory, so
+    // the provisional R5 stand-in `assume(!dir_oflow)` is no longer an
+    // assumption - the overrun is a CHECKED property of the harness now.
+    env_no_dir_oflow: assert (!dir_oflow);
     // Directory RX only receives valid L1-to-directory message types.
     // Valid: GETS(0), GETM(1), PUTS(2), PUTM(3), INVACK(6), UNBLOCK(4), DATAFWD(10)
     // FWD_GETS(8), FWD_GETM(9), INV(5), DATA(7), PUTACK(11) are directory-to-L1, never to directory.
@@ -267,6 +421,15 @@ module fml_l1_dir import tile_pkg::*; (
           (l1_0_state == L1_S || l1_0_state == L1_E || l1_0_state == L1_M) :
           (l1_1_state == L1_S || l1_1_state == L1_E || l1_1_state == L1_M));
     end
+    // Q29 (interim, reject-with-error): at most one DATAFWD may be in flight
+    // per line per requester. The RTL drops a duplicate with an $error
+    // (A_DATAFWD_SINGLE in rtl/directory/dir_ctrl.sv) and the SVA states the
+    // property (sva_l1_dir.sv: A_DATAFWD_SINGLE). The environment side - the
+    // assume that a requester never issues the second DATAFWD - was deferred to
+    // the college machine (QUESTIONS.md, Q29) and is HERE now; the formal
+    // re-run is deferred to the college machine.
+    if (l1_0_sends_dfw) env_q29_dfw_single_0: assume (!dfw_inflight[0]);
+    if (l1_1_sends_dfw) env_q29_dfw_single_1: assume (!dfw_inflight[1]);
   end
 endmodule
 `endif

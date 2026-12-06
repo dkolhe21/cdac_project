@@ -77,6 +77,8 @@ tb_rtl_evidence/
 
 Both BMC results are **conditional on `assume(!dir_oflow)`** — an environment assumption modeling missing NIC credit management (§16.9 not implemented). Per R5: "F1 formal results valid ONLY under this assumption. Re-run without assumption when §16.9 lands."
 
+**Step 5.2 (2026-12-06) — the assumption is GONE from the harness, the re-run is NOT.** The harness now carries the **real per-VC credit** of WP §3.5 (the NIC's own rule: a message enters the directory only when its VC has a credit; the credit is reserved at the message's head flit and returned when the directory pops it), so the mailbox overrun is an **assert** (`env_no_dir_oflow`) instead of an assumption, and the Q29 environment assume pair (`env_q29_dfw_single_0/1`) is added. **The formal re-run is deferred to the college machine** (no sby/yosys/boolector on this host), so the BMC results quoted below are still the results of the **pre-5.2** harness and are still conditional on the removed `assume(!dir_oflow)`. What changed on this host is the *model*, not the *results*: the harness is ready for the college machine's re-run, and the directed suite `tb_rtl_evidence/directed_fml_l1_dir/` checks the credit accounting, the packet-atomic merge and the Q29 tracker behaviourally (6/6). The cell list is in `tb_rtl_evidence/FORMAL_SCOPE.md` (the declared set: 33 asserts + 5 assumes = 38 cells; the last run: 32 + 4 = 36).
+
 ## New Open Item (OI-9)
 
 **Sharer accuracy failure on FWD_WAIT→DIR_S transition** — directory enters `DIR_S` with stale sharers while requester is `SM_D`. Requires RTL fix in `dir_ctrl.sv` lines 304–310.
