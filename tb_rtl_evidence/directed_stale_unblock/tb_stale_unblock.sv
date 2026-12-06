@@ -1,15 +1,28 @@
-// tb_stale_unblock.sv — Stale UNBLOCK testbench for dir_ctrl
-// Tests the wart: in DIR_E, an incoming MSG_UNBLOCK is a "stale, no-op" that
-// is NOT popped. Because pop arbitration is fixed priority RESP>INV>FWD>REQ,
-// a stale UNBLOCK in VC_RESP blocks every other VC.
+// tb_stale_unblock.sv — Stale UNBLOCK testbench for dir_ctrl (Phase D).
 //
-// Three tests:
-//   T1 — DIR_E with stale UNBLOCK in VC_RESP: a GETS for a different line
-//        must complete (currently times out).
-//   T2 — DIR_MEM_WAIT with stale UNBLOCK in VC_RESP: a later matching
-//        UNBLOCK must reach DIR_MEM_WAIT (currently blocked).
-//   T3 — The stale UNBLOCK itself is drained without side-effects (no state
-//        change, no bank write, no message emitted).
+// THE WART (WP §3.5 pop arbitration, fixed class priority RESP > INV > FWD >
+// REQ): a MSG_UNBLOCK that the directory cannot act on (a "stale" UNBLOCK)
+// was ENQUEUED in VC_RESP and never popped. Because VC_RESP has the highest
+// pop priority, the stale UNBLOCK sat at the head of the mailbox and starved
+// every other VC - a GETS in VC_REQ could never be served.
+//
+// THE FIX UNDER TEST (supervisor ruling, option (a)): drop on arrival - a
+// stale UNBLOCK is never enqueued.
+//
+// Tests:
+//   T1 - DIR_E with a stale UNBLOCK in VC_RESP: a GETS for a different line
+//        must still complete.
+//   T2 - DIR_MEM_WAIT with a stale UNBLOCK: the requester's matching UNBLOCK
+//        must still reach the state machine (and the grant must complete).
+//   T3 - the stale UNBLOCK is drained without side effects: no state change,
+//        no bank write, no outgoing message, VC_RESP empty again.
+//   T4 - two remote transactions through one home directory with a stale
+//        UNBLOCK in between: both must complete.
+//
+// PROTOCOL NOTE: a GETM/GETS is only granted after the requester answers the
+// DATA with a matching UNBLOCK. Every flow below therefore sends the
+// requester's UNBLOCK (same source tile, same line) after the directory has
+// accepted the request; the "stale" UNBLOCK comes from a DIFFERENT tile.
 
 `ifndef TB_STALE_UNBLOCK_SV
 `define TB_STALE_UNBLOCK_SV
@@ -97,6 +110,13 @@ module tb_stale_unblock;
     logic [ADDR_W-1:0] bank_pending_addr;
     logic bank_pending_is_write;
 
+    initial begin
+        for (int i = 0; i < 1024; i++) mem[i] = '0;
+        bank_pending          = 1'b0;
+        bank_pending_addr     = '0;
+        bank_pending_is_write = 1'b0;
+    end
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             bank_rsp_valid <= 1'b0;
@@ -144,41 +164,64 @@ module tb_stale_unblock;
         return flit;
     endfunction
 
-    // Test state machine
+    // ── test state machine ────────────────────────────────────────────────────
     typedef enum logic [4:0] {
         IDLE,
-        T1_SETUP_DIR_E,
-        T1_INJECT_UNBLOCK,
-        T1_WAIT_UNBLOCK_RECEIVED,
-        T1_WAIT_UNBLOCK_POP,
-        T1_WAIT_DONE,
-        T2_SETUP_MEM_WAIT,
-        T2_INJECT_UNBLOCK,
-        T2_WAIT_STALE_POP,
-        T2_INJECT_MATCHING_UNBLOCK,
-        T2_WAIT_DONE,
-        T3_DRAIN_CHECK,
-        T4_TWO_REMOTE_TX,
-        T4_WAIT_DONE,
+        T1_SEND_GETS,
+        T1_WAIT_MEM,
+        T1_SEND_ACK,
+        T1_WAIT_E,
+        T1_SEND_STALE,
+        T1_SETTLE,
+        T1_SEND_GETS2,
+        T1_WAIT_MEM2,
+        T1_SEND_ACK2,
+        T1_WAIT_E2,
+        T2_SEND_GETM,
+        T2_WAIT_MEM,
+        T2_SEND_STALE,
+        T2_SETTLE,
+        T2_SEND_ACK,
+        T2_WAIT_M,
+        T3_SEND_UNBLOCK,
+        T3_SETTLE,
+        T4_SEND_GETS1,
+        T4_WAIT_MEM1,
+        T4_SEND_ACK1,
+        T4_WAIT_E1,
+        T4_SEND_STALE,
+        T4_SETTLE,
+        T4_SEND_GETS2,
+        T4_WAIT_MEM2,
+        T4_SEND_ACK2,
+        T4_WAIT_E2,
         DONE
     } test_state_t;
 
     test_state_t state;
-    logic [31:0] cycle_count;
     logic [31:0] global_timeout;
-    logic [31:0] state_timeout;
-    logic test_pass;
+    logic [7:0]  settle;
+    logic        test_pass;
+    logic        saw_bank_req;   // sticky: any bank request seen
+    logic        saw_tx;         // sticky: any outgoing message seen
     logic [ADDR_W-1:0] test_addr1, test_addr2;
 
     assign test_addr1 = 32'h0000_0100;  // line in tile 0's home
-    assign test_addr2 = 32'h0000_0200;  // different line
+    assign test_addr2 = 32'h0000_0200;  // different line, same home
+
+    // send one request flit to the directory (one cycle)
+    task automatic send_msg(input msg_type_t m,
+                            input logic [TILE_ID_W-1:0] src,
+                            input logic [ADDR_W-1:0] addr);
+        noc_req_valid <= 1'b1;
+        noc_req_flit  <= mk_msg(m, src, 2'd0, addr, 1'b0, 1'b0);
+    endtask
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state <= IDLE;
-            cycle_count <= 0;
             global_timeout <= 0;
-            state_timeout <= 0;
+            settle <= 0;
             test_pass <= 1'b0;
             noc_req_valid <= 1'b0;
             noc_req_flit <= '0;
@@ -188,29 +231,23 @@ module tb_stale_unblock;
             bank_rsp_rdata <= '0;
             bank_rsp_rstrb <= '0;
             bank_rsp_rlast <= 1'b0;
+            saw_bank_req <= 1'b0;
+            saw_tx <= 1'b0;
         end else begin
             noc_req_valid <= 1'b0;  // default
-            cycle_count <= cycle_count + 1;
+            if (bank_req_valid) saw_bank_req <= 1'b1;
+            if (noc_rsp_valid)  saw_tx        <= 1'b1;
 
             if (test_valid && test_ready) begin
-                test_ready <= 1'b0;
+                test_ready   <= 1'b0;
+                saw_bank_req <= 1'b0;
+                saw_tx       <= 1'b0;
+                settle       <= 0;
                 case (test_id)
-                    2'd0: begin  // T1
-                        state <= T1_SETUP_DIR_E;
-                        global_timeout <= 5000;
-                    end
-                    2'd1: begin  // T2
-                        state <= T2_SETUP_MEM_WAIT;
-                        global_timeout <= 5000;
-                    end
-                    2'd2: begin  // T3
-                        state <= T3_DRAIN_CHECK;
-                        global_timeout <= 1000;
-                    end
-                    2'd3: begin  // T4
-                        state <= T4_TWO_REMOTE_TX;
-                        global_timeout <= 5000;
-                    end
+                    2'd0: begin state <= T1_SEND_GETS;     global_timeout <= 5000; end
+                    2'd1: begin state <= T2_SEND_GETM;     global_timeout <= 5000; end
+                    2'd2: begin state <= T3_SEND_UNBLOCK;  global_timeout <= 1000; end
+                    2'd3: begin state <= T4_SEND_GETS1;    global_timeout <= 5000; end
                     default: state <= DONE;
                 endcase
             end
@@ -221,121 +258,126 @@ module tb_stale_unblock;
                 state <= DONE;
             end
 
-            if (state_timeout > 0) state_timeout <= state_timeout - 1;
+            if (settle > 0) settle <= settle - 1;
 
             case (state)
-                T1_SETUP_DIR_E: begin
-                    // Put directory into DIR_E for test_addr1
-                    // Send GETS from tile 1 for test_addr1 (home=tile 0)
-                    noc_req_valid <= 1'b1;
-                    noc_req_flit <= mk_msg(MSG_GETS, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
-                    state <= T1_INJECT_UNBLOCK;
+                // ── T1: DIR_E + stale UNBLOCK, then a different-line GETS ──────
+                T1_SEND_GETS: begin
+                    send_msg(MSG_GETS, 2'd1, test_addr1);
+                    state <= T1_WAIT_MEM;
                 end
-                T1_INJECT_UNBLOCK: begin
-                    // Wait for directory to reach DIR_E (after bank read)
-                    if (dir_state_o == DIR_E && dline_o == test_addr1 && owner_o == 2'd1) begin
-                        // Now inject stale UNBLOCK from tile 2 (not the owner)
-                        noc_req_valid <= 1'b1;
-                        noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd2, 2'd0, test_addr1, 1'b0, 1'b0);
-                        state <= T1_WAIT_UNBLOCK_RECEIVED;
-                        state_timeout <= 20;  // wait for RX + process + pop
-                    end
-                end
-                T1_WAIT_UNBLOCK_RECEIVED: begin
-                    // Wait for UNBLOCK to be received into RX queue (VC_RESP count > 0)
-                    state_timeout <= state_timeout - 1;
-                    if (rx_vc_occ_o[2] > 8'd0) begin
-                        state <= T1_WAIT_UNBLOCK_POP;
-                        state_timeout <= 10;
-                    end else if (state_timeout == 0) begin
-                        state <= DONE;
-                    end
-                end
-                T1_WAIT_UNBLOCK_POP: begin
-                    // Wait for UNBLOCK to be popped (VC_RESP empty)
-                    state_timeout <= state_timeout - 1;
-                    if (rx_vc_occ_o[2] == 8'd0 || state_timeout == 0) begin  // VC_RESP empty or state_timeout
-                        // Now inject GETS for a DIFFERENT line (test_addr2) from tile 3
-                        noc_req_valid <= 1'b1;
-                        noc_req_flit <= mk_msg(MSG_GETS, 2'd3, 2'd0, test_addr2, 1'b0, 1'b0);
-                        state <= T1_WAIT_DONE;
-                    end else begin
-                        state_timeout <= state_timeout - 1;
-                    end
-                end
-                T1_WAIT_DONE: begin
-                    // Wait for directory to process the second GETS and reach DIR_E for test_addr2
-                    if (dir_state_o == DIR_E && dline_o == test_addr2) begin
-                        test_pass <= 1'b1;
-                        state <= DONE;
-                    end
-                end
-
-                T2_SETUP_MEM_WAIT: begin
-                    // Put directory into DIR_MEM_WAIT for test_addr1
-                    // Send GETM from tile 1
-                    noc_req_valid <= 1'b1;
-                    noc_req_flit <= mk_msg(MSG_GETM, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
-                    state <= T2_INJECT_UNBLOCK;
-                end
-                T2_INJECT_UNBLOCK: begin
-                    // Wait for DIR_MEM_WAIT (bank read in progress)
+                T1_WAIT_MEM: begin
+                    // the request was accepted: the directory fills the line
                     if (dir_state_o == DIR_MEM_WAIT && dline_o == test_addr1) begin
-                        // Inject stale UNBLOCK from tile 2
-                        noc_req_valid <= 1'b1;
-                        noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd2, 2'd0, test_addr1, 1'b0, 1'b0);
-                        state <= T2_WAIT_STALE_POP;
+                        send_msg(MSG_UNBLOCK, 2'd1, test_addr1);  // the grant ack
+                        state <= T1_WAIT_E;
                     end
                 end
-                T2_WAIT_STALE_POP: begin
-                    // Wait for stale UNBLOCK to be popped
-                    if (rx_vc_occ_o[2] == 8'd0) begin  // VC_RESP empty
-                        // Now wait for bank response, then inject matching UNBLOCK
-                        if (bank_rsp_valid && bank_rsp_rdata != '0) begin
-                            noc_req_valid <= 1'b1;
-                            noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
-                            state <= T2_WAIT_DONE;
+                T1_WAIT_E: begin
+                    if (dir_state_o == DIR_E && dline_o == test_addr1 &&
+                        owner_o == 2'd1) begin
+                        send_msg(MSG_UNBLOCK, 2'd2, test_addr1);  // stale (tile 2)
+                        settle <= 8'd4;
+                        state <= T1_SETTLE;
+                    end
+                end
+                T1_SETTLE: begin
+                    if (settle == 0) begin
+                        send_msg(MSG_GETS, 2'd3, test_addr2);   // a different line
+                        state <= T1_WAIT_MEM2;
+                    end
+                end
+                T1_WAIT_MEM2: begin
+                    if (dir_state_o == DIR_MEM_WAIT && dline_o == test_addr2) begin
+                        send_msg(MSG_UNBLOCK, 2'd3, test_addr2);  // the grant ack
+                        state <= T1_WAIT_E2;
+                    end
+                end
+                T1_WAIT_E2: begin
+                    if (dir_state_o == DIR_E && dline_o == test_addr2 &&
+                        owner_o == 2'd3) begin
+                        test_pass <= 1'b1;
+                        state <= DONE;
+                    end
+                end
+
+                // ── T2: DIR_MEM_WAIT + stale UNBLOCK, the matching one must reach ─
+                T2_SEND_GETM: begin
+                    send_msg(MSG_GETM, 2'd1, test_addr1);
+                    state <= T2_WAIT_MEM;
+                end
+                T2_WAIT_MEM: begin
+                    if (dir_state_o == DIR_MEM_WAIT && dline_o == test_addr1) begin
+                        send_msg(MSG_UNBLOCK, 2'd2, test_addr1);  // stale (tile 2)
+                        settle <= 8'd4;
+                        state <= T2_SETTLE;
+                    end
+                end
+                T2_SETTLE: begin
+                    if (settle == 0) begin
+                        send_msg(MSG_UNBLOCK, 2'd1, test_addr1);  // the matching ack
+                        state <= T2_WAIT_M;
+                    end
+                end
+                T2_WAIT_M: begin
+                    if (dir_state_o == DIR_M && dline_o == test_addr1 &&
+                        owner_o == 2'd1) begin
+                        test_pass <= 1'b1;
+                        state <= DONE;
+                    end
+                end
+
+                // ── T3: the stale UNBLOCK is drained without side effects ───────
+                T3_SEND_UNBLOCK: begin
+                    send_msg(MSG_UNBLOCK, 2'd1, test_addr1);
+                    settle <= 8'd20;
+                    state <= T3_SETTLE;
+                end
+                T3_SETTLE: begin
+                    if (settle == 0) begin
+                        if (dir_state_o == DIR_I && !saw_bank_req && !saw_tx &&
+                            rx_vc_occ_o[2] == 8'd0) begin   // VC_RESP empty again
+                            test_pass <= 1'b1;
                         end
-                    end
-                end
-                T2_WAIT_DONE: begin
-                    // Wait for DIR_MEM_WAIT to complete (state returns to DIR_I or DIR_E)
-                    if (dir_state_o == DIR_I || dir_state_o == DIR_E) begin
-                        test_pass <= 1'b1;
                         state <= DONE;
                     end
                 end
 
-                T3_DRAIN_CHECK: begin
-                    // Inject UNBLOCK into empty directory (should be popped without side effects)
-                    noc_req_valid <= 1'b1;
-                    noc_req_flit <= mk_msg(MSG_UNBLOCK, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
-                    state <= DONE;
-                    // Check that state stays DIR_I, no bank write, no outgoing message
-                    if (dir_state_o == DIR_I && !bank_req_valid && !noc_rsp_valid) begin
-                        test_pass <= 1'b1;
-                    end else begin
-                        test_pass <= 1'b0;
+                // ── T4: two remote transactions, a stale UNBLOCK in between ─────
+                T4_SEND_GETS1: begin
+                    send_msg(MSG_GETS, 2'd1, test_addr1);
+                    state <= T4_WAIT_MEM1;
+                end
+                T4_WAIT_MEM1: begin
+                    if (dir_state_o == DIR_MEM_WAIT && dline_o == test_addr1) begin
+                        send_msg(MSG_UNBLOCK, 2'd1, test_addr1);  // the grant ack
+                        state <= T4_WAIT_E1;
                     end
                 end
-
-                // T4: two remote transactions through one home directory (previously avoided)
-                T4_TWO_REMOTE_TX: begin
-                    // First remote transaction: GETS from tile 1 for test_addr1
-                    noc_req_valid <= 1'b1;
-                    noc_req_flit <= mk_msg(MSG_GETS, 2'd1, 2'd0, test_addr1, 1'b0, 1'b0);
-                    state <= T4_WAIT_DONE;
-                    state_timeout <= 100;
+                T4_WAIT_E1: begin
+                    if (dir_state_o == DIR_E && dline_o == test_addr1 &&
+                        owner_o == 2'd1) begin
+                        send_msg(MSG_UNBLOCK, 2'd2, test_addr1);  // stale (tile 2)
+                        settle <= 8'd4;
+                        state <= T4_SETTLE;
+                    end
                 end
-                T4_WAIT_DONE: begin
-                    // Wait for first transaction to complete (DIR_E for test_addr1 with owner=tile 1)
-                    state_timeout <= state_timeout - 1;
-                    if (dir_state_o == DIR_E && dline_o == test_addr1 && owner_o == 2'd1) begin
-                        // Second remote transaction: GETS from tile 2 for test_addr2 (different line, same home)
-                        noc_req_valid <= 1'b1;
-                        noc_req_flit <= mk_msg(MSG_GETS, 2'd2, 2'd0, test_addr2, 1'b0, 1'b0);
-                        state <= DONE;
-                    end else if (state_timeout == 0) begin
+                T4_SETTLE: begin
+                    if (settle == 0) begin
+                        send_msg(MSG_GETS, 2'd3, test_addr2);
+                        state <= T4_WAIT_MEM2;
+                    end
+                end
+                T4_WAIT_MEM2: begin
+                    if (dir_state_o == DIR_MEM_WAIT && dline_o == test_addr2) begin
+                        send_msg(MSG_UNBLOCK, 2'd3, test_addr2);  // the grant ack
+                        state <= T4_WAIT_E2;
+                    end
+                end
+                T4_WAIT_E2: begin
+                    if (dir_state_o == DIR_E && dline_o == test_addr2 &&
+                        owner_o == 2'd3) begin
+                        test_pass <= 1'b1;
                         state <= DONE;
                     end
                 end

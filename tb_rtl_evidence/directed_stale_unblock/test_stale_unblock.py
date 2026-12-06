@@ -1,8 +1,10 @@
 """Stale UNBLOCK test suite for dir_ctrl (Phase D).
-Three directed tests against rtl/directory/dir_ctrl.sv:
+Four directed tests against rtl/directory/dir_ctrl.sv:
   1. DIR_E with stale UNBLOCK in VC_RESP: GETS for different line must complete
   2. DIR_MEM_WAIT with stale UNBLOCK in VC_RESP: matching UNBLOCK must reach
   3. Stale UNBLOCK drained without side-effects (no state change, no bank write)
+  4. Two remote transactions through one home directory with a stale UNBLOCK
+     in between: both must complete
 """
 import cocotb
 from cocotb.clock import Clock
