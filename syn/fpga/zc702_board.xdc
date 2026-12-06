@@ -42,9 +42,15 @@ set_property PACKAGE_PIN U21 [get_ports {led[3]}]           ;# "LD3"   (verified
 #   P16 -> "BTNC" (center push button)   bank 34
 #   F22 -> "SW0"  (DIP switch 0)         bank 35
 # Exactly one of them is connected in a given build; see design.xdc.
+# The SW0 constraint is conditional: a build that does not use the DIP
+# switch has no reset_sw port, and an unconstrained get_ports would make
+# set_property fail (Vivado errors on an empty object list). The board file
+# stays reusable unchanged.
 # -----------------------------------------------------------------------------
 set_property PACKAGE_PIN P16 [get_ports {reset_btn}]        ;# "BTNC"  (verified: Avnet master XDC RevC/D v2)
-set_property PACKAGE_PIN F22 [get_ports {reset_sw}]         ;# "SW0"   (verified: Avnet master XDC RevC/D v2)
+if {[llength [get_ports -quiet {reset_sw}]] > 0} {
+    set_property PACKAGE_PIN F22 [get_ports {reset_sw}]     ;# "SW0"   (verified: Avnet master XDC RevC/D v2)
+}
 
 # -----------------------------------------------------------------------------
 # JTAG - NOT CONSTRAINED
