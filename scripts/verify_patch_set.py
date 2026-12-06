@@ -19,6 +19,7 @@ checks that read them are skipped. The absolute truth sources are the whitepaper
 SPEC_SHEET.md, and the approved LLD PDF (LLD_2x2_mesh.pdf).
 """
 import argparse
+import glob
 import os
 import re
 import sys
@@ -220,15 +221,97 @@ def main() -> int:
     else:
         check("SWEEP2", "4x4 LLD-7 no longer claims X/Y order is unspecified", True, "skipped - HLD_LLD_4x4_architecture.md not present")
 
-    # ---------------- S2  HTML in sync ------------------------------
-    if have_ht:
-        n_cards = ht.count('<div class="card">')
-        check("S2a", "HTML contains 19 cards", n_cards == 19, f"found {n_cards}")
-        ok, d = contains(ht, "EI_A --> EI_A", "PUTS from owner, cancel the forward")
-        check("S2b", "HTML carries the new LLD-2 / LLD-3 content", ok, d)
-    else:
-        check("S2a", "HTML contains 19 cards", True, "skipped - diagrams_rendered.html not provided")
-        check("S2b", "HTML carries the new LLD-2 / LLD-3 content", True, "skipped - diagrams_rendered.html not provided")
+    # ---------------- S2  Diagram source integrity --------------------
+    # S2a: every diagram .md has a diagram representation (mermaid or text) and
+    #      every open-item reference resolves to a WP §12 item
+    # S2b: every WP §6 implementation unit is covered by at least one diagram .md
+
+    # Collect diagram files (actual diagrams, not validation reports)
+    # Include .md files with diagram content, .mmd files (raw mermaid), .pdf (referenced)
+    diagram_files = []
+    for pattern in ["white_papers/final/Diagrams/*.md",
+                    "white_papers/final/Diagrams/*.mmd"]:
+        diagram_files.extend(glob.glob(pattern))
+    # Exclude validation reports
+    diagram_files = [f for f in diagram_files
+                     if not f.endswith("_VALIDATION.md")]
+
+    # --- S2a: diagram representation present + open-item references resolve ---
+    s2a_ok = True
+    s2a_details = []
+
+    # WP §12 has 13 items (#1-13). Some are closed by rulings, but all 1-13 are valid refs.
+    valid_open_items = set(str(i) for i in range(1, 14))
+
+    # Regex for open-item references: "open item N", "§12 item N", "item #N", "open items N"
+    open_item_re = re.compile(r'(?:open items?|§12 items?|item #?)\s*(\d+)', re.IGNORECASE)
+    # Regex for diagram fences: ```mermaid, ```flowchart, ```graph, ```sequenceDiagram, ```stateDiagram, ```text
+    diagram_fence_re = re.compile(r'^```\s*(mermaid|flowchart|graph|sequenceDiagram|stateDiagram|text)\b', re.MULTILINE)
+
+    for fpath in diagram_files:
+        try:
+            content = open(fpath, encoding="utf-8").read()
+        except Exception as e:
+            s2a_ok = False
+            s2a_details.append(f"{fpath}: read error: {e}")
+            continue
+
+        # Check for diagram representation: mermaid fence OR raw mermaid (.mmd) OR text fence
+        is_mmd = fpath.endswith('.mmd')
+        has_fence = diagram_fence_re.search(content) is not None
+        if not is_mmd and not has_fence:
+            s2a_ok = False
+            s2a_details.append(f"{fpath}: no diagram fence found (```mermaid|flowchart|graph|sequenceDiagram|stateDiagram|text)")
+            continue
+
+        # Check open-item references
+        for match in open_item_re.finditer(content):
+            num = match.group(1)
+            if num not in valid_open_items:
+                s2a_ok = False
+                # Find line number
+                line_no = content[:match.start()].count('\n') + 1
+                s2a_details.append(f"{fpath}:{line_no}: open-item reference '{match.group(0)}' -> item {num} not in WP §12 (valid 1-13)")
+
+    check("S2a", "every diagram file has a diagram representation and every open-item reference resolves",
+          s2a_ok, "; ".join(s2a_details) if s2a_details else "all diagram files pass")
+
+    # --- S2b: WP §6 implementation units covered by diagrams ---
+    s2b_ok = True
+    s2b_missing = []
+
+    # Implementation units from WP §6.1 + LLD blocks
+    # Use terms as they appear in the diagram sources (LLD_2x2_mesh.md and tile_datapath_lld_fixed.mmd)
+    impl_units = [
+        "L1 CACHE",        # L1 data + tag
+        "L2 BANK",         # L2 data + tag
+        "DIRECTORY",       # Directory array + controller
+        "ROUTER",          # 5-port XY router
+        "NIC",             # NIC (Packetise/Decode)
+        "BANK ARBITER",    # Bank Arbiter
+        "MEMORY PORT",     # Memory Port Interface
+        "MESH PORT",       # Mesh Port N/E/S/W
+        "INTRA-TILE MUX",  # Intra-Tile Mux
+        "DIRECTORY CONTROLLER",  # Directory Controller + DTR
+    ]
+
+    # Search each unit in all diagram files (case-insensitive)
+    for unit in impl_units:
+        found = False
+        for fpath in diagram_files:
+            try:
+                content = open(fpath, encoding="utf-8").read()
+                if unit.lower() in content.lower():
+                    found = True
+                    break
+            except Exception:
+                pass
+        if not found:
+            s2b_ok = False
+            s2b_missing.append(unit)
+
+    check("S2b", "every WP §6 implementation unit is covered by a diagram file",
+          s2b_ok, f"missing: {', '.join(s2b_missing)}" if s2b_missing else "all §6 units covered")
 
 
     # ============ GROUP G: propagation checks (Batch 2/3 -> rest of the doc) ============
