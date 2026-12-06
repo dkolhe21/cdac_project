@@ -1,3 +1,5 @@
+Current spec-package gate: 135/135 — see v7 section below.
+
 # RTL Evidence Sweep Summary — 2026-11-06
 
 > **Document Purpose**: Consolidated summary of overnight evidence tasks against frozen RTL (Slice 16.1).  
@@ -81,7 +83,7 @@ Both BMC results are **conditional on `assume(!dir_oflow)`** — an environment 
 
 ## New Open Item (OI-9)
 
-**Sharer accuracy failure on FWD_WAIT→DIR_S transition** — directory enters `DIR_S` with stale sharers while requester is `SM_D`. Requires RTL fix in `dir_ctrl.sv` lines 304–310.
+**Sharer accuracy failure on FWD_WAIT→DIR_S transition** — directory enters `DIR_S` with stale sharers while requester is `SM_D`. Requires harness assume (UNBLOCK → prior DATA); RTL expected correct; confirmed only after BMC K=64 passes with env_unblk_installed.
 
 ## v5 Gate Status (2026-11-07, post-B7 landed RTL: B6 abort + B7.1 per-VC receive path)
 
@@ -89,7 +91,7 @@ The frozen-RTL table above is history. Current gates on the landed tree (ruling 
 
 | Gate | Command | Result |
 |---|---|---|
-| Spec package | `python3 scripts/verify_patch_set.py --dir white_papers/final --build-script scripts/build_diagrams_html.py` | **134/134 PASS** (exit 0, Step 0 `apply_b78_repo.py`: B7 steps "already", B8 steps applied, J6 added) |
+| Spec package | `python3 scripts/verify_patch_set.py --dir white_papers/final --build-script scripts/build_diagrams_html.py` | **135/135 PASS** (exit 0, rulings B9/B10 landed, J7 added) |
 | Docs | `python3 ~/.skills/hw-design-docs/scripts/check_docs.py --docs docs --wp white_papers/final/FINAL_whitepaper_v3.0.md --build-order docs/BUILD_ORDER.csv` | **47/47 PASS** (exit 0) |
 | Coding rules (canonical 25-rule set) | `python3 lint/check_rules.py --verilator` | **48/48 PASS** (exit 0) — 25 rules x 2 modules |
 | Smoke ALU | `cd tb/smoke && make MODULE=test_smoke TOPLEVEL=tb_smoke` | **PASS** (1/1) |

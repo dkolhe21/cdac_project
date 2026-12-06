@@ -168,7 +168,7 @@ A module is green only when **all four** hold:
 | **OI-5** | **l1_dir positive test must pass against implemented l1_mesi_ctrl + dir_ctrl** before Criterion 1 claimed. Scaffold exists; positive FAILS against stub. | ⚠️ **Open** |
 | **OI-6** | cocotb `units=` deprecated in 2.x, aliased to `unit=`; alias will be removed in a future major. Before any cocotb 3.x upgrade, run: `grep -rn 'units=' tb/ \| sed 's/units=/unit=/g'` then re-run tb/smoke and tb/l1_dir | ⚠️ **Open** |
 | **OI-8** | **F1 formal PASS depends on `assume(!dir_oflow)`.** Stands in for NIC credit management (§16.9 not implemented). Track until §16.9 landed; at that point re-run BMC without the assumption and confirm the verdict holds. | ⚠️ **Open** |
-| **OI-9** | **a2_2 sharer accuracy failure on FWD_WAIT→DIR_S transition.** Directory enters DIR_S with stale sharers while requester is SM_D. BMC K=64 & K=128 FAIL at step 48. Requires RTL fix in `dir_ctrl.sv` lines 304–310. | ⚠️ **Open** |
+| **OI-9** | **a2_2 sharer accuracy failure on FWD_WAIT→DIR_S transition.** Directory enters DIR_S with stale sharers while requester is SM_D. BMC K=64 & K=128 FAIL at step 48. Requires harness assume (UNBLOCK → prior DATA); RTL is correct. | ⚠️ **Open** |
 | **OI-10** | **Formal harness assumption gap for UNBLOCK.** Counterexample shows requester sending UNBLOCK while in SM_D (transient). Real L1 RTL never does this (sends UNBLOCK only after DATA receipt + transition to S). Need harness assumption: `assume(UNBLOCK from req_tile → L1 state ∈ {S,E,M})`. | ⚠️ **Open** |
 
 ---

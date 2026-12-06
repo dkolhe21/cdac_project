@@ -106,4 +106,6 @@ Every ID below is in the specification set (WP §5.2) and **not** in the K=64 ha
 
 The formal item is **OPEN**, not green. It is *BMC over the declared assertion subset (rows 1–33 above), under the documented assumptions (A1–A5 above)*, and the K=64 depth is the target — the depth actually reached is reported from the solver's own output, never rounded up. **Step 5.2 changed the harness (the real credit, the Q29 assume) without re-running it**: the re-run is deferred to the college machine, so the results quoted in `FORMAL_K64.md` are the results of the PRE-5.2 harness and are conditional on the (now removed) `assume(!dir_oflow)`.
 
+B8.1 (re-issue ordering): NOT RTL-verified. RTL implements accept-only (B7.2 permits this), so the re-issue path never fires. Verified in reference model (Mut-08) and by the three-tile VC0 FIFO mechanism test. Implement decline path to close at RTL level.
+
 See `tb_rtl_evidence/FORMAL_K64.md` for the run's raw output and the depth reached.

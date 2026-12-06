@@ -22,7 +22,7 @@ testbench bridge on FPGA and cocotb directed tests in simulation.
 | `l1_mesi_ctrl` | `rtl/l1/l1_mesi_ctrl.sv` | 2 | L1 MESI FSM; 9 states; forward release; conflict eviction |
 | `dir_ctrl` | `rtl/directory/dir_ctrl.sv` | 3 | Directory FSM; 8 states; single-exit rule; DTR |
 | `nic` | `rtl/nic/nic.sv` | 4 | Network interface; flit packetizer / depacketizer; credit mgr |
-| `router` | `rtl/router/router.sv` | 5 | 5-port wormhole router; XY routing; 4-VC; age-escape arb |
+| `router` | `rtl/router/router.sv` | 5 | 5-port wormhole router; XY routing; 4-VC; age-escape arb (not yet implemented) |
 | `mem_tap` | `rtl/mem_tap/mem_tap.sv` | 6 | Behavioural DDR tap; home-node memory model |
 | `intra_tile_mux` | `rtl/tile/intra_tile_mux.sv` | 7 | Intra-tile arbitration bus |
 | `cpu_tile` | `rtl/tile/cpu_tile.sv` | 8 | Full CPU tile integrator |
@@ -71,9 +71,5 @@ testbench bridge on FPGA and cocotb directed tests in simulation.
 
 ## L2 Bank Arbitration (R2 / R3)
 
-The L2 bank serves three request sources: memory tap (fills/write-backs), remote NoC requests, and local L1 requests. The service order is **not fixed by the specification** (WP §12 item 9). 
-
-- **R2 (Provisional)**: Default priority `tap > remote > L1` via `BANK_ARB_TAP_FIRST = 1` in `tile_pkg.sv`. Parameterised to allow `L1 > remote > tap` if profiling shows L1 starvation.
-- **R3 (Frozen)**: Port interface includes `source_sel : bank_src_e` as the arbiter input; priority logic lives outside the bank.
-- Open item: OI-4 — resolve if L1 starvation observed in simulation.
+The L2 bank serves three request sources: memory tap (fills/write-backs), remote NoC requests, and local L1 requests. The service order is **not fixed by the specification** (WP §12 item 9; ruling B9 removes the `BANK_ARB_TAP_FIRST` priority parameter — no source is preferentially served, including the tap). 
 

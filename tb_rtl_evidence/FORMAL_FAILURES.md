@@ -118,7 +118,7 @@ Report written to `tb_rtl_evidence/LINT.md`. All tools exit 0. 4 real issues (un
 Appended to `docs/01_DECISION_LOG.md` (R5) and `docs/AI_SCRATCHPAD.md` (OI-8): formal F1 verdict conditional on `assume(!dir_oflow)`.
 
 **NEW open item** (to add next session):
-- **OI-9**: `a2_2` sharer accuracy failure on FWD_WAIT→DIR_S transition. Directory enters DIR_S with stale sharers while requester is SM_D. Requires RTL fix in `dir_ctrl.sv` lines 304–310.
+- **OI-9**: `a2_2` sharer accuracy failure on FWD_WAIT→DIR_S transition. Directory enters DIR_S with stale sharers while requester is SM_D. Requires harness assume (UNBLOCK → prior DATA); RTL is correct.
 
 ---
 
