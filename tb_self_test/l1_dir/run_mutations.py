@@ -52,30 +52,41 @@ L1_MUT = """          if (state == L1_E && rx_addr == addr_q)
           else if (state == L1_M && rx_addr == addr_q)
             send(MSG_DATAFWD, addr_q, data_q, 1'b1, 1'b0);  // dirty"""
 
-DIR_ANCHOR = """                send(MSG_FWD_GETS, owner, dline, '0, 1'b0, 1'b0);
+# The DIR_E downgrade path: a GETS for a line owned by another tile forwards
+# FWD_GETS to the owner (the F1 rework made the GETS/GETM choice explicit, so
+# the anchor carries the branch head and the PUTS context that follows).
+DIR_ANCHOR = """              if (h_msg == MSG_GETS)
+                send(MSG_FWD_GETS, owner, dline, '0, 1'b0, 1'b0);
+              else
+                send(MSG_FWD_GETM, owner, dline, '0, 1'b0, 1'b0);
             end
           end else if (h_msg == MSG_PUTS) begin"""
-DIR_MUT = """                ;  // MUT-C: forward omitted
+DIR_MUT = """              if (h_msg == MSG_GETS)
+                ;  // MUT-C: forward omitted
+              else
+                send(MSG_FWD_GETM, owner, dline, '0, 1'b0, 1'b0);
             end
           end else if (h_msg == MSG_PUTS) begin"""
 
 # B8.1: a new arrival goes to the BACK of the per-VC queue (rxq_wr). MUT-D
 # inserts it at the head instead: write one slot before the current head and
 # move the read pointer back, so the newest arrival is served first.
-HEAD_ANCHOR = """              rxq_msg[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_MSG_HI:HDR_MSG_LO];
-              rxq_src[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_SRC_LO +: TILE_ID_W];
-              rxq_addr[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_ADDR_HI:HDR_ADDR_LO];
-              rxq_we[rx_push_vc][rxq_wr[rx_push_vc]]   <= noc_req_flit[HDR_WE];
-              rxq_excl[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_EXCL];
-              rxq_data[rx_push_vc][rxq_wr[rx_push_vc]] <= '0;
-              rxq_wr[rx_push_vc] <= rxq_wr[rx_push_vc] + 1'b1;"""
-HEAD_MUT = """              rxq_msg[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1]  <= noc_req_flit[HDR_MSG_HI:HDR_MSG_LO];  // MUT-D: head
-              rxq_src[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1]  <= noc_req_flit[HDR_SRC_LO +: TILE_ID_W];
-              rxq_addr[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1] <= noc_req_flit[HDR_ADDR_HI:HDR_ADDR_LO];
-              rxq_we[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1]   <= noc_req_flit[HDR_WE];
-              rxq_excl[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1] <= noc_req_flit[HDR_EXCL];
-              rxq_data[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1] <= '0;
-              rxq_rd[rx_push_vc] <= rxq_rd[rx_push_vc] - 1'b1;  // MUT-D: insert at head"""
+# (The anchor carries the D-rework's `if (!rx_unblock_stale)` wrapper
+# indentation, so it matches the current dir_ctrl source.)
+HEAD_ANCHOR = """                rxq_msg[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_MSG_HI:HDR_MSG_LO];
+                rxq_src[rx_push_vc][rxq_wr[rx_push_vc]]  <= noc_req_flit[HDR_SRC_LO +: TILE_ID_W];
+                rxq_addr[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_ADDR_HI:HDR_ADDR_LO];
+                rxq_we[rx_push_vc][rxq_wr[rx_push_vc]]   <= noc_req_flit[HDR_WE];
+                rxq_excl[rx_push_vc][rxq_wr[rx_push_vc]] <= noc_req_flit[HDR_EXCL];
+                rxq_data[rx_push_vc][rxq_wr[rx_push_vc]] <= '0;
+                rxq_wr[rx_push_vc] <= rxq_wr[rx_push_vc] + 1'b1;"""
+HEAD_MUT = """                rxq_msg[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1]  <= noc_req_flit[HDR_MSG_HI:HDR_MSG_LO];  // MUT-D: head
+                rxq_src[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1]  <= noc_req_flit[HDR_SRC_LO +: TILE_ID_W];
+                rxq_addr[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1] <= noc_req_flit[HDR_ADDR_HI:HDR_ADDR_LO];
+                rxq_we[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1]   <= noc_req_flit[HDR_WE];
+                rxq_excl[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1] <= noc_req_flit[HDR_EXCL];
+                rxq_data[rx_push_vc][rxq_rd[rx_push_vc] - 1'b1] <= '0;
+                rxq_rd[rx_push_vc] <= rxq_rd[rx_push_vc] - 1'b1;  // MUT-D: insert at head"""
 
 VARIANTS = {
     "baseline": (L1, None, None),

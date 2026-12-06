@@ -1,12 +1,29 @@
-// dma_tile.sv — the DMA device tile's engine core (WP §3.11, ruling B4).
+// dma_tile.sv — the DMA device tile (WP §3.11, ruling B4).
 //
-// SCOPE (step 6.2): the DMA ENGINE CORE only - the two-channel copy engine
-// and its memory-mapped register file. The NoC / coherence wrapper is NOT
-// part of this step: WP §3.11 "Coherence" (DMA_WRITE serviced as a GETM,
-// DMA_ACK, the DMA L1-lite) is a later work order. This module is a plain
-// line-granular copy engine over an explicit request/ack port; the bench
-// wires that port to two l2_bank instances. The tile itself has no L2 bank,
-// no directory and no memory tap (WP §3.11 "Structure").
+// SCOPE: the two-channel copy engine, its memory-mapped register file and the
+// DMA L1-lite - the coherence consumer of WP §3.11. The tile itself has no
+// L2 bank, no directory and no memory tap (WP §3.11 "Structure").
+//
+// TWO DATA PATHS (the parameter COHERENCE_EN selects between them):
+//
+//   COHERENCE_EN = 0 - the step-6.2 engine core: the copy engine drives the
+//     direct request/ack data path (rd_*/wr_*), which a bench wires to two
+//     l2_bank instances. No NoC traffic at all.
+//
+//   COHERENCE_EN = 1 - the real DMA tile (Phase F1): the engine's READ is a
+//     GETS issued by the L1-lite (WP §3.11 "DMA_READ is not defined: a DMA
+//     read is a GETS issued by the DMA tile's L1-lite") and the engine's
+//     WRITE is a MSG_DMA_WRITE with the line INLINE (a GETM with inline
+//     data). The directory replies MSG_DMA_ACK and the channel completes.
+//
+// THE L1-LITE (WP §3.11 "DMA L1-lite"): a 2-set x 2-way x 64 B CLEAN-ONLY
+// cache with the same receive path as a CPU L1: it accepts INV (replies
+// INVACK), FWD_GETS/FWD_GETM (replies DATAFWD, dirty per header bit 39 - the
+// L1-lite never holds dirty data, because every DMA write goes straight to
+// the bank through the DMA_WRITE) and DATA (the fill). It holds at most one
+// outstanding transaction per channel: the engine's round-robin data-path
+// grant lets only one channel run at a time, so at most one transaction is
+// in flight in the whole tile.
 //
 // REGISTER MAP (per channel, byte addresses):
 //   0x00 SRC_LO  R/W  the 32-bit source line address
@@ -52,10 +69,15 @@
 
 module dma_tile import tile_pkg::*; #(
     parameter bit DMA_EN = 1'b0,
-    parameter int TILE_COUNT_P = TILE_COUNT
+    parameter int TILE_COUNT_P = TILE_COUNT,
+    // Phase F1: the coherence path (WP §3.11). 0 = the step-6.2 engine core
+    // over the direct request/ack port; 1 = the real DMA tile (GETS read,
+    // DMA_WRITE write, DMA_ACK completion) over the NoC.
+    parameter bit COHERENCE_EN = 1'b0
 ) (
     input  logic clk,
     input  logic rst_n,
+    input  logic [TILE_ID_W-1:0] tile_id,   // the flit source id (WP §5)
     // register interface (byte addresses, see the map above)
     input  logic        reg_valid,
     output logic        reg_ready,
@@ -75,6 +97,11 @@ module dma_tile import tile_pkg::*; #(
     output logic [LINE_BITS-1:0] wr_data,
     output logic [LINE_BITS/8-1:0] wr_strb,
     input  logic        wr_ack,
+    // the NoC interface (the coherence path, WP §3.11)
+    output logic        noc_req_valid,
+    output logic [FLIT_W-1:0] noc_req_flit,
+    input  logic        noc_rsp_valid,
+    input  logic [FLIT_W-1:0] noc_rsp_flit,
     // status
     output logic [1:0][7:0]  status_o,
     output logic [1:0][15:0] count_o,
@@ -83,7 +110,6 @@ module dma_tile import tile_pkg::*; #(
 
     // ── the register map ─────────────────────────────────────────────────────
     localparam int NCH        = 2;
-    localparam int CH_STRIDE  = 32'h20;    // channel 1 base (see the header)
     localparam logic [2:0] REG_SRC_LO = 3'd0;
     localparam logic [2:0] REG_DST_LO = 3'd1;
     localparam logic [2:0] REG_LEN    = 3'd2;
@@ -180,7 +206,7 @@ module dma_tile import tile_pkg::*; #(
         wr_addr  = '0;
         wr_data  = '0;
         wr_strb  = '0;
-        if (engine_on && owner_valid) begin
+        if (engine_on && !COHERENCE_EN && owner_valid) begin
             if (ch_state[owner_ch] == CH_RD_REQ) begin
                 rd_valid = 1'b1;
                 rd_addr  = ch_src[owner_ch];
@@ -212,6 +238,307 @@ module dma_tile import tile_pkg::*; #(
 
     assign reg_ready = 1'b1;
 
+    // ═════════════════════════════════════════════════════════════════════════
+    // The coherence path (Phase F1, WP §3.11)
+    // ═════════════════════════════════════════════════════════════════════════
+
+    // ── the TX engine: a 4-deep message queue + the 9-flit serializer ───────
+    localparam int TX_DEPTH = 4;
+    logic [3:0]           txq_msg  [TX_DEPTH];
+    logic [ADDR_W-1:0]    txq_addr [TX_DEPTH];
+    logic [LINE_BITS-1:0] txq_data [TX_DEPTH];
+    logic                 txq_we   [TX_DEPTH];
+    logic                 txq_excl [TX_DEPTH];
+    logic [$clog2(TX_DEPTH)-1:0] tx_wr, tx_rd;
+    logic [2:0] tx_cnt;
+    logic tx_busy;
+    logic [3:0] tx_flt;
+    logic [5:0] tx_len;
+    logic [3:0]           tx_cur_msg;
+    logic [ADDR_W-1:0]    tx_cur_addr;
+    logic [LINE_BITS-1:0] tx_cur_data;
+    logic                 tx_cur_we, tx_cur_excl;
+
+    // the issue stage: two slots, the L1-lite's response first
+    logic [3:0]           iss0_msg,  iss1_msg;
+    logic [ADDR_W-1:0]    iss0_addr, iss1_addr;
+    logic [LINE_BITS-1:0] iss0_data, iss1_data;
+    logic                 iss0_we,   iss1_we,   iss0_excl, iss1_excl;
+    logic [1:0]           iss_n;
+
+    // ── the RX engine: the 9-flit reassembly + the single-buffered dispatch ─
+    logic rx_active;
+    logic [3:0] rx_flt;
+    msg_type_t rx_hdr_msg;
+    logic [ADDR_W-1:0] rx_hdr_addr;
+    logic rx_hdr_we, rx_hdr_excl;
+    logic [447:0] rx_data;                 // the 7 body words before the last
+    logic rx_pending;                // a complete message awaiting dispatch
+    logic rx_publish;                // a message completes this cycle
+    msg_type_t rx_msg;
+    logic [ADDR_W-1:0] rx_addr;
+    logic rx_we, rx_excl;
+    logic [LINE_BITS-1:0] rx_line;
+
+    // ── the L1-lite: 2 sets x 2 ways, clean only ────────────────────────────
+    localparam int LITE_SETS = 2;
+    localparam int LITE_WAYS = 2;
+    localparam int LITE_WAY_W = $clog2(LITE_WAYS);
+    logic                 lite_valid [LITE_SETS][LITE_WAYS];
+    logic [ADDR_W-1:0]    lite_tag   [LITE_SETS][LITE_WAYS];
+    logic [LINE_BITS-1:0] lite_data  [LITE_SETS][LITE_WAYS];
+    logic [LITE_WAY_W-1:0] lite_rr [LITE_SETS];  // the replacement pointer per set
+
+    // ── the helpers ──────────────────────────────────────────────────────────
+    function automatic logic [ADDR_W-1:0] line_of(input logic [ADDR_W-1:0] a);
+        line_of = a & ~((1 << OFFSET_W) - 1);
+    endfunction
+
+    // the L1-lite has 2 sets: the high bit of the L1 set index selects them
+    function automatic logic lite_set_of(input logic [ADDR_W-1:0] a);
+        lite_set_of = a[L1_SET_HI];
+    endfunction
+
+    function automatic logic [FLIT_W-1:0] mk_hdr(
+        input msg_type_t m, input logic [ADDR_W-1:0] a,
+        input logic we, input logic excl);
+        mk_hdr = '0;
+        mk_hdr[HDR_DEST_HI:HDR_DEST_LO] = {{(8-TILE_ID_W){1'b0}}, a[HOME_HI:HOME_LO]};
+        mk_hdr[HDR_SRC_HI:HDR_SRC_LO]   = {{(8-TILE_ID_W){1'b0}}, tile_id};
+        mk_hdr[HDR_MSG_HI:HDR_MSG_LO]   = m;
+        mk_hdr[HDR_VC_HI:HDR_VC_LO]     = msg_to_vc(m);
+        mk_hdr[HDR_HEAD]                = 1'b1;
+        mk_hdr[HDR_TAIL]                = (msg_to_len(m) == 6'd1);
+        mk_hdr[HDR_WE]                  = we;
+        mk_hdr[HDR_EXCL]                = excl;
+        mk_hdr[HDR_LEN_HI:HDR_LEN_LO]   = msg_to_len(m);
+        mk_hdr[HDR_ADDR_HI:HDR_ADDR_LO] = a;
+    endfunction
+
+    // issue one message (comb-only; two slots: the L1-lite's response and the
+    // engine's request can both be issued in one cycle)
+    task automatic send(input msg_type_t m, input logic [ADDR_W-1:0] a,
+                        input logic [LINE_BITS-1:0] d,
+                        input logic we, input logic excl);
+        if (iss_n == 2'd0) begin
+            iss0_msg = m; iss0_addr = a; iss0_data = d;
+            iss0_we = we; iss0_excl = excl;
+            iss_n = 2'd1;
+        end else begin
+            iss1_msg = m; iss1_addr = a; iss1_data = d;
+            iss1_we = we; iss1_excl = excl;
+            iss_n = 2'd2;
+        end
+    endtask
+
+    // ── the L1-lite lookup ───────────────────────────────────────────────────
+    logic               lite_hit;
+    logic [LITE_WAY_W-1:0] lite_hit_way;
+    logic [LINE_BITS-1:0] lite_hit_data;
+
+    always_comb begin
+        lite_hit     = 1'b0;
+        lite_hit_way = '0;
+        lite_hit_data = '0;
+        for (int w = 0; w < LITE_WAYS; w++) begin
+            if (!lite_hit && lite_valid[lite_set_of(rx_addr)][w] &&
+                lite_tag[lite_set_of(rx_addr)][w] == rx_addr) begin
+                lite_hit      = 1'b1;
+                lite_hit_way  = LITE_WAY_W'(w);
+                lite_hit_data = lite_data[lite_set_of(rx_addr)][w];
+            end
+        end
+    end
+
+    // the install way: a free way, else the round-robin victim. The L1-lite
+    // is clean-only, so a victim never needs a write-back.
+    logic               lite_free_found;
+    logic [LITE_WAY_W-1:0] lite_install_way;
+
+    always_comb begin
+        lite_free_found  = 1'b0;
+        lite_install_way = lite_rr[lite_set_of(rx_addr)];
+        for (int w = 0; w < LITE_WAYS; w++) begin
+            if (!lite_free_found && !lite_valid[lite_set_of(rx_addr)][w]) begin
+                lite_free_found  = 1'b1;
+                lite_install_way = LITE_WAY_W'(w);
+            end
+        end
+    end
+
+    // ── the dispatch decisions ───────────────────────────────────────────────
+    logic dispatch;       // a complete message is dispatched this cycle
+    logic data_hit;       // the DATA completes the owner's read
+    logic ack_hit;        // the DMA_ACK completes the owner's write
+
+    assign dispatch = rx_pending;
+
+    always_comb begin
+        data_hit = 1'b0;
+        ack_hit  = 1'b0;
+        if (dispatch && owner_valid) begin
+            if (rx_msg == MSG_DATA &&
+                ch_state[owner_ch] == CH_RD_WAIT &&
+                rx_addr == line_of(ch_src[owner_ch]))
+                data_hit = 1'b1;
+            if (rx_msg == MSG_DMA_ACK &&
+                ch_state[owner_ch] == CH_WR_WAIT &&
+                rx_addr == line_of(ch_dst[owner_ch]))
+                ack_hit = 1'b1;
+        end
+    end
+
+    // ── the eviction release ─────────────────────────────────────────────────
+    // The directory tracks the DMA tile's copy (WP §3.11: "the DMA tile's
+    // copy is tracked by its sharer bit"), so a line the L1-lite drops must be
+    // released like a CPU L1's clean eviction: a PUTS. Without it the
+    // directory keeps forwarding to a tile that no longer holds the line.
+    logic               lite_evict_valid;
+    logic [ADDR_W-1:0] lite_evict_addr;
+
+    always_comb begin
+        lite_evict_valid = 1'b0;
+        lite_evict_addr  = '0;
+        if (data_hit && !lite_hit &&
+            lite_valid[lite_set_of(rx_addr)][lite_install_way]) begin
+            lite_evict_valid = 1'b1;
+            lite_evict_addr  = lite_tag[lite_set_of(rx_addr)][lite_install_way];
+        end
+    end
+
+    // ── the issue stage ──────────────────────────────────────────────────────
+    logic                 lite_issue;      // the L1-lite must answer
+    logic                 lite_fwd;        // ... with a DATAFWD (not an INVACK)
+    logic [ADDR_W-1:0]    lite_fwd_addr;
+    logic [LINE_BITS-1:0] lite_fwd_data;
+    logic                 eng_issue;       // the engine must send a request
+    logic                 eng_gets;        // ... a GETS (not a DMA_WRITE)
+    logic                 slot0_taken;     // something else took the first slot
+
+    // the coherence path is on only in an enabled 4x4 build. It is a SIGNAL
+    // (not a parameter reference) so that the always_comb sensitivity list
+    // below is never empty: iverilog folds a constant-false parameter guard
+    // away and would then leave the block without a sensitivity.
+    logic coh_on;
+    assign coh_on = COHERENCE_EN && engine_on;
+
+    always_comb begin
+        iss0_msg = MSG_RSVD0; iss0_addr = '0; iss0_data = '0;
+        iss0_we = 1'b0; iss0_excl = 1'b0;
+        iss1_msg = MSG_RSVD0; iss1_addr = '0; iss1_data = '0;
+        iss1_we = 1'b0; iss1_excl = 1'b0;
+        iss_n = 2'd0;
+        lite_issue = 1'b0; lite_fwd = 1'b0;
+        lite_fwd_addr = '0; lite_fwd_data = '0;
+        eng_issue = 1'b0; eng_gets = 1'b0;
+        slot0_taken = 1'b0;
+
+        if (coh_on) begin
+            // ---- the L1-lite's answer (the first issue slot) ----
+            if (dispatch) begin
+                case (rx_msg)
+                    MSG_INV: begin
+                        lite_issue = 1'b1; lite_fwd = 1'b0;
+                        lite_fwd_addr = rx_addr;
+                    end
+                    MSG_FWD_GETS, MSG_FWD_GETM: begin
+                        lite_issue = 1'b1; lite_fwd_addr = rx_addr;
+                        lite_fwd = lite_hit;
+                        if (lite_hit) lite_fwd_data = lite_hit_data;
+                    end
+                    default: ;
+                endcase
+            end
+            if (lite_issue) begin
+                if (lite_fwd)
+                    send(MSG_DATAFWD, lite_fwd_addr, lite_fwd_data, 1'b0, 1'b0);
+                else
+                    send(MSG_INVACK, lite_fwd_addr, '0, 1'b0, 1'b0);
+                slot0_taken = 1'b1;
+            end
+            // ---- the grant ack after the DATA fill ----
+            if (data_hit) begin
+                send(MSG_UNBLOCK, rx_addr, '0, 1'b0, 1'b0);
+                slot0_taken = 1'b1;
+                // the evicted line is released in the same cycle (the second
+                // issue slot): the engine makes no request while it waits for
+                // the DATA
+                if (lite_evict_valid)
+                    send(MSG_PUTS, lite_evict_addr, '0, 1'b0, 1'b0);
+            end
+            // ---- the engine's request (the second issue slot) ----
+            if (owner_valid) begin
+                case (ch_state[owner_ch])
+                    CH_RD_REQ: begin eng_issue = 1'b1; eng_gets = 1'b1; end
+                    CH_WR_REQ: begin eng_issue = 1'b1; eng_gets = 1'b0; end
+                    default: ;
+                endcase
+            end
+            if (eng_issue) begin
+                if (eng_gets)
+                    send(MSG_GETS, line_of(ch_src[owner_ch]), '0, 1'b0, 1'b0);
+                else
+                    send(MSG_DMA_WRITE, line_of(ch_dst[owner_ch]), line_buf,
+                         1'b0, 1'b0);
+            end
+        end
+    end
+
+    // ── the TX capacity + retire ────────────────────────────────────────────
+    logic [2:0] tx_free;
+    logic       tx_push0, tx_push1;
+    logic       tx_pop;
+
+    assign tx_pop     = tx_busy && ({2'b00, tx_flt} == (tx_len - 6'd1));
+    assign tx_free    = 3'd4 - tx_cnt + (tx_pop ? 3'd1 : 3'd0);
+    // each slot is pushed on its own: the L1-lite's answer must not be
+    // dropped because the engine also had something to say.
+    // shortcut: the queue cannot overflow (at most one engine message and one
+    // L1-lite answer are in flight), so there is no overflow flag; add one if
+    // the engine ever gets more than one outstanding transaction.
+    assign tx_push0   = (iss_n >= 2'd1) && (tx_free >= 3'd1);
+    assign tx_push1   = (iss_n >= 2'd2) && (tx_free >= 3'd2);
+
+    // the engine's message was queued (it retries until it was)
+    logic eng_pushed;
+    assign eng_pushed = eng_issue && (slot0_taken ? tx_push1 : tx_push0);
+
+    // ── the RX publish detector ──────────────────────────────────────────────
+    always_comb begin
+        rx_publish = 1'b0;
+        if (noc_rsp_valid) begin
+            if (!rx_active)
+                rx_publish = noc_rsp_flit[HDR_HEAD] &&
+                             (noc_rsp_flit[HDR_LEN_HI:HDR_LEN_LO] == 6'd1);
+            else
+                rx_publish = (rx_flt == 4'd8);
+        end
+    end
+
+    // ── the TX flit output ───────────────────────────────────────────────────
+    always_comb begin
+        noc_req_valid = tx_busy;
+        noc_req_flit  = '0;
+        if (tx_busy) begin
+            if (tx_flt == 4'd0) begin
+                noc_req_flit = mk_hdr(msg_type_t'(tx_cur_msg), tx_cur_addr,
+                                      tx_cur_we, tx_cur_excl);
+            end else begin
+                case (tx_flt)
+                    4'd1: noc_req_flit = tx_cur_data[ 63:  0];
+                    4'd2: noc_req_flit = tx_cur_data[127: 64];
+                    4'd3: noc_req_flit = tx_cur_data[191:128];
+                    4'd4: noc_req_flit = tx_cur_data[255:192];
+                    4'd5: noc_req_flit = tx_cur_data[319:256];
+                    4'd6: noc_req_flit = tx_cur_data[383:320];
+                    4'd7: noc_req_flit = tx_cur_data[447:384];
+                    4'd8: noc_req_flit = tx_cur_data[511:448];
+                    default: ;
+                endcase
+            end
+        end
+    end
+
     // ── the register writes and the channel FSMs ─────────────────────────────
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -230,7 +557,144 @@ module dma_tile import tile_pkg::*; #(
                 ch_error[c] <= 1'b0;
                 ch_state[c] <= CH_IDLE;
             end
+            // the TX engine
+            tx_wr <= '0; tx_rd <= '0; tx_cnt <= '0;
+            tx_busy <= 1'b0; tx_flt <= '0; tx_len <= '0;
+            tx_cur_msg <= MSG_RSVD0; tx_cur_addr <= '0; tx_cur_data <= '0;
+            tx_cur_we <= 1'b0; tx_cur_excl <= 1'b0;
+            // the RX engine
+            rx_active <= 1'b0; rx_flt <= '0; rx_pending <= 1'b0;
+            rx_hdr_msg <= MSG_RSVD0; rx_hdr_addr <= '0;
+            rx_hdr_we <= 1'b0; rx_hdr_excl <= 1'b0; rx_data <= '0;
+            rx_msg <= MSG_RSVD0; rx_addr <= '0;
+            rx_we <= 1'b0; rx_excl <= 1'b0; rx_line <= '0;
+            // the L1-lite
+            for (int ls = 0; ls < LITE_SETS; ls = ls + 1) begin
+                lite_rr[ls] <= '0;
+                for (int lw = 0; lw < LITE_WAYS; lw = lw + 1) begin
+                    lite_valid[ls][lw] <= 1'b0;
+                    lite_tag[ls][lw]   <= '0;
+                    lite_data[ls][lw]  <= '0;
+                end
+            end
         end else begin
+            // ── the TX queue + the serializer ──
+            if (tx_push0) begin
+                txq_msg[tx_wr]  <= iss0_msg;   txq_addr[tx_wr]  <= iss0_addr;
+                txq_data[tx_wr] <= iss0_data;  txq_we[tx_wr]    <= iss0_we;
+                txq_excl[tx_wr] <= iss0_excl;
+                tx_wr <= tx_wr + 1'b1;
+            end
+            if (tx_push1) begin
+                txq_msg[tx_wr + 1'b1]  <= iss1_msg;
+                txq_addr[tx_wr + 1'b1] <= iss1_addr;
+                txq_data[tx_wr + 1'b1] <= iss1_data;
+                txq_we[tx_wr + 1'b1]   <= iss1_we;
+                txq_excl[tx_wr + 1'b1] <= iss1_excl;
+                // two entries were written: the pointer advances by TWO.
+                // (2'b1 is the value 1 - the pointer is 2 bits wide, so
+                // tx_wr + 2'b1 would advance by one and overwrite slot 0.)
+                tx_wr <= tx_wr + 2'd2;
+            end
+            if (tx_pop) tx_rd <= tx_rd + 1'b1;
+            tx_cnt <= tx_cnt + (tx_push0 ? 3'd1 : 3'd0)
+                             + (tx_push1 ? 3'd1 : 3'd0)
+                             - (tx_pop  ? 3'd1 : 3'd0);
+
+            if (!tx_busy) begin
+                if (tx_cnt > 3'd0) begin
+                    tx_busy <= 1'b1;
+                    tx_flt  <= 4'd0;
+                    tx_cur_msg  <= txq_msg[tx_rd];
+                    tx_cur_addr <= txq_addr[tx_rd];
+                    tx_cur_data <= txq_data[tx_rd];
+                    tx_cur_we   <= txq_we[tx_rd];
+                    tx_cur_excl <= txq_excl[tx_rd];
+                    tx_len      <= msg_to_len(msg_type_t'(txq_msg[tx_rd]));
+                end
+            end else if (tx_pop) begin
+                tx_busy <= 1'b0;
+                tx_flt  <= 4'd0;
+            end else begin
+                tx_flt <= tx_flt + 4'd1;
+            end
+
+            // ── the RX reassembly ──
+            if (noc_rsp_valid) begin
+                if (!rx_active) begin
+                    if (noc_rsp_flit[HDR_HEAD]) begin
+                        rx_hdr_msg  <= msg_type_t'(noc_rsp_flit[HDR_MSG_HI:HDR_MSG_LO]);
+                        rx_hdr_addr <= noc_rsp_flit[HDR_ADDR_HI:HDR_ADDR_LO];
+                        rx_hdr_we   <= noc_rsp_flit[HDR_WE];
+                        rx_hdr_excl <= noc_rsp_flit[HDR_EXCL];
+                        if (noc_rsp_flit[HDR_LEN_HI:HDR_LEN_LO] == 6'd1) begin
+                            rx_msg  <= msg_type_t'(noc_rsp_flit[HDR_MSG_HI:HDR_MSG_LO]);
+                            rx_addr <= noc_rsp_flit[HDR_ADDR_HI:HDR_ADDR_LO];
+                            rx_we   <= noc_rsp_flit[HDR_WE];
+                            rx_excl <= noc_rsp_flit[HDR_EXCL];
+                            rx_line <= '0;
+                        end else begin
+                            rx_active <= 1'b1;
+                            rx_flt    <= 4'd1;
+                        end
+                    end
+                end else begin
+                    if (rx_flt == 4'd8) begin
+                        rx_active <= 1'b0;
+                        rx_msg  <= rx_hdr_msg;
+                        rx_addr <= rx_hdr_addr;
+                        rx_we   <= rx_hdr_we;
+                        rx_excl <= rx_hdr_excl;
+                        rx_line <= {noc_rsp_flit[63:0], rx_data[447:0]};
+                    end else begin
+                        case (rx_flt)
+                            4'd1: rx_data[ 63:  0] <= noc_rsp_flit[63:0];
+                            4'd2: rx_data[127: 64] <= noc_rsp_flit[63:0];
+                            4'd3: rx_data[191:128] <= noc_rsp_flit[63:0];
+                            4'd4: rx_data[255:192] <= noc_rsp_flit[63:0];
+                            4'd5: rx_data[319:256] <= noc_rsp_flit[63:0];
+                            4'd6: rx_data[383:320] <= noc_rsp_flit[63:0];
+                            4'd7: rx_data[447:384] <= noc_rsp_flit[63:0];
+                            default: ;
+                        endcase
+                        rx_flt <= rx_flt + 4'd1;
+                    end
+                end
+            end
+            if (rx_publish) begin
+                rx_pending <= 1'b1;
+            end else if (dispatch) begin
+                rx_pending <= 1'b0;
+            end
+
+            // ── the L1-lite array ──
+            if (dispatch) begin
+                case (rx_msg)
+                    MSG_DATA: if (data_hit) begin
+                        if (lite_hit) begin
+                            // the line is already resident: refresh it
+                            lite_data[lite_set_of(rx_addr)][lite_hit_way] <= rx_line;
+                        end else begin
+                            // the fill: the line becomes resident (clean)
+                            lite_valid[lite_set_of(rx_addr)][lite_install_way] <= 1'b1;
+                            lite_tag[lite_set_of(rx_addr)][lite_install_way]   <= rx_addr;
+                            lite_data[lite_set_of(rx_addr)][lite_install_way]  <= rx_line;
+                            // the next victim is the OTHER way (the older one)
+                            lite_rr[lite_set_of(rx_addr)] <= ~lite_install_way;
+                        end
+                    end
+                    MSG_INV: if (lite_hit) begin
+                        // the copy is invalidated
+                        lite_valid[lite_set_of(rx_addr)][lite_hit_way] <= 1'b0;
+                    end
+                    default: ;
+                endcase
+            end
+            if (ack_hit && lite_hit) begin
+                // the DMA wrote the line: its L1-lite copy is stale
+                lite_valid[lite_set_of(rx_addr)][lite_hit_way] <= 1'b0;
+            end
+
             // ── the register writes ──
             if (reg_valid && reg_ready && reg_we && reg_sel_ok) begin
                 case (reg_sel)
@@ -278,15 +742,17 @@ module dma_tile import tile_pkg::*; #(
             for (int c = 0; c < NCH; c++) begin
                 if (is_owner[c]) begin
                     case (ch_state[c])
-                        CH_RD_REQ:  if (rd_valid && rd_ready)
+                        CH_RD_REQ:  if (COHERENCE_EN ? eng_pushed
+                                                     : (rd_valid && rd_ready))
                                         ch_state[c] <= CH_RD_WAIT;
-                        CH_RD_WAIT: if (rd_rvalid) begin
-                                        line_buf    <= rd_rdata;
+                        CH_RD_WAIT: if (COHERENCE_EN ? data_hit : rd_rvalid) begin
+                                        line_buf    <= COHERENCE_EN ? rx_line : rd_rdata;
                                         ch_state[c] <= CH_WR_REQ;
                                     end
-                        CH_WR_REQ:  if (wr_valid && wr_ready)
+                        CH_WR_REQ:  if (COHERENCE_EN ? eng_pushed
+                                                     : (wr_valid && wr_ready))
                                         ch_state[c] <= CH_WR_WAIT;
-                        CH_WR_WAIT: if (wr_ack) begin
+                        CH_WR_WAIT: if (COHERENCE_EN ? ack_hit : wr_ack) begin
                                         ch_count[c] <= ch_count[c] + 16'd1;
                                         ch_done[c]  <= 1'b1;
                                         ch_busy[c]  <= 1'b0;

@@ -104,8 +104,11 @@ module tb_dma_4x4 import tile_pkg::*; (
     assign dma_wr_valid = wr_valid;
 
     // ── the working DMA tile (4x4: 16 tiles) ─────────────────────────────────
+    // The Phase F1 coherence ports (tile_id + the NoC) are tied off here: this
+    // bench exercises the step-6.2 engine core over the direct request/ack
+    // data path (COHERENCE_EN = 0, the default).
     dma_tile u_dma (
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk), .rst_n(rst_n), .tile_id(4'd15),
         .reg_valid(reg_valid), .reg_ready(reg_ready),
         .reg_addr(reg_addr), .reg_wdata(reg_wdata), .reg_we(reg_we),
         .reg_rdata(reg_rdata),
@@ -113,13 +116,15 @@ module tb_dma_4x4 import tile_pkg::*; (
         .rd_rvalid(src_rsp_pending), .rd_rdata(src_resp_rdata),
         .wr_valid(wr_valid), .wr_ready(dst_req_ready), .wr_addr(wr_addr),
         .wr_data(wr_data), .wr_strb(wr_strb), .wr_ack(dst_rsp_pending),
+        .noc_req_valid(), .noc_req_flit(),
+        .noc_rsp_valid(1'b0), .noc_rsp_flit('0),
         .status_o(dma_status_o), .count_o(dma_count_o),
         .gate_fired(dma_gate_fired)
     );
 
     // ── the gated-off tile (DMA_EN = 0): the registers still answer ──────────
     dma_tile u_dma_off (
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk), .rst_n(rst_n), .tile_id(4'd0),
         .reg_valid(off_reg_valid), .reg_ready(off_reg_ready),
         .reg_addr(off_reg_addr), .reg_wdata(off_reg_wdata), .reg_we(off_reg_we),
         .reg_rdata(off_reg_rdata),
@@ -127,13 +132,15 @@ module tb_dma_4x4 import tile_pkg::*; (
         .rd_rvalid(1'b0), .rd_rdata('0),
         .wr_valid(off_wr_valid), .wr_ready(1'b1), .wr_addr(),
         .wr_data(off_wdata), .wr_strb(off_wstrb), .wr_ack(1'b0),
+        .noc_req_valid(), .noc_req_flit(),
+        .noc_rsp_valid(1'b0), .noc_rsp_flit('0),
         .status_o(), .count_o(),
         .gate_fired(off_gate_fired)
     );
 
     // ── the 2x2 misuse (DMA_EN = 1, TILE_COUNT_P = 4): the gate must fire ────
     dma_tile u_dma_bad (
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk), .rst_n(rst_n), .tile_id(4'd0),
         .reg_valid(bad_reg_valid), .reg_ready(bad_reg_ready),
         .reg_addr(bad_reg_addr), .reg_wdata(bad_reg_wdata), .reg_we(bad_reg_we),
         .reg_rdata(bad_reg_rdata),
@@ -141,6 +148,8 @@ module tb_dma_4x4 import tile_pkg::*; (
         .rd_rvalid(1'b0), .rd_rdata('0),
         .wr_valid(bad_wr_valid), .wr_ready(1'b1), .wr_addr(),
         .wr_data(bad_wdata), .wr_strb(bad_wstrb), .wr_ack(1'b0),
+        .noc_req_valid(), .noc_req_flit(),
+        .noc_rsp_valid(1'b0), .noc_rsp_flit('0),
         .status_o(), .count_o(),
         .gate_fired(bad_gate_fired)
     );

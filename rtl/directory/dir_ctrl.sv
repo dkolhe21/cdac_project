@@ -73,6 +73,14 @@ module dir_ctrl import tile_pkg::*; #(
   logic data_sent;            // DATA to requester already pushed
   logic serving;              // stable-state bank read serve in progress
 
+  // ── the DMA write payload (WP §3.11) ───────────────────────────────────────
+  // A DMA_WRITE is a GETM with inline data: the data rides in the packet and
+  // is committed to the bank after the coherence episode (the invalidations or
+  // the owner's write-back) is over. It is held here because the mailbox entry
+  // is popped as soon as the request is accepted.
+  logic [LINE_BITS-1:0] dma_line;
+  logic [LINE_BITS-1:0] dma_line_d;
+
   // ── directory array (step 3.2: 32 entries x packed 32-bit word, WP §3.2) ──
   // The packed word (MSB->LSB of the used bits): Valid, Sharers, Owner, State.
   //   2x2 (10 used): [31:10] pad, [9] V, [8:5] Sharers, [4:3] Owner, [2:0] State
@@ -267,7 +275,8 @@ module dir_ctrl import tile_pkg::*; #(
   // a line-scoped message names the line it acts on
   function automatic logic line_scoped(input logic [3:0] m);
     line_scoped = (m == MSG_GETS) || (m == MSG_GETM) ||
-                  (m == MSG_PUTS) || (m == MSG_PUTM);
+                  (m == MSG_PUTS) || (m == MSG_PUTM) ||
+                  (m == MSG_DMA_WRITE);
   endfunction
 
   // ── D-rework: a UNBLOCK is a grant ack only while a grant is outstanding ──
@@ -296,6 +305,30 @@ module dir_ctrl import tile_pkg::*; #(
   logic pop;
   logic valid_d;
 
+  // ── the DMA write completion (WP §3.11) ───────────────────────────────────
+  // The DMA's inline data is committed to the bank and the DMA is acked. The
+  // line stays resident (B10) and dirty (the tap copy is stale, N3a). The DMA
+  // tile keeps no copy of the line it wrote (its L1-lite drops it), so the
+  // directory returns to DIR_I with no owner and no sharers.
+  task automatic dma_finish;
+    bank_req_valid    = 1'b1;
+    bank_req_is_write = 1'b1;
+    bank_req_dirty    = 1'b1;
+    bank_req_addr     = dline;
+    bank_req_wdata    = dma_line;
+    bank_req_wstrb    = {LINE_BITS/8{1'b1}};
+    bank_req_source   = SRC_REMOTE;
+    valid_d      = 1'b1;              // B10: the write allocates the line
+    line_dirty_d = 1'b1;              // N3a: the tap copy is stale
+    owner_d      = '0;
+    sharers_d    = '0;
+    pending_op_d = POP_NONE;
+    state_d      = DIR_I;
+    phase_d      = 2'd0;
+    data_sent_d  = 1'b0;
+    send(MSG_DMA_ACK, req_tile, dline, '0, 1'b0, 1'b0);
+  endtask
+
   always_comb begin
     state_d      = state;
     valid_d      = valid;
@@ -308,6 +341,7 @@ module dir_ctrl import tile_pkg::*; #(
     inv_mask_d   = inv_mask;
     data_sent_d  = data_sent;
     serving_d    = serving;
+    dma_line_d   = dma_line;
     evict_sub_d  = evict_sub;
     v_addr_d     = v_addr;
     v_owner_d    = v_owner;
@@ -361,10 +395,16 @@ module dir_ctrl import tile_pkg::*; #(
     // ---- DIR_MEM_WAIT: fill from bank, DATA, then UNBLOCK exit ----
     else if (state == DIR_MEM_WAIT) begin
       if (phase == 2'd0) begin
-        bank_req_valid  = 1'b1;
-        bank_req_addr   = dline;
-        bank_req_source = SRC_REMOTE;
-        phase_d = 2'd1;
+        if (pending_op == POP_DMA) begin
+          // ── the DMA write (WP §3.11): no fill is needed, the inline data
+          // goes straight into the bank and the DMA is acknowledged.
+          dma_finish;
+        end else begin
+          bank_req_valid  = 1'b1;
+          bank_req_addr   = dline;
+          bank_req_source = SRC_REMOTE;
+          phase_d = 2'd1;
+        end
       end else if (phase == 2'd1 && bank_rsp_valid) begin
         send(MSG_DATA, req_tile, dline, bank_rsp_rdata, 1'b0, 1'b1);
         valid_d      = 1'b1;              // B10: fill from memory allocates line
@@ -404,7 +444,11 @@ module dir_ctrl import tile_pkg::*; #(
         end
       end
       if (sharers == 0 && inv_mask == 0 && !data_sent) begin
-        if (phase == 2'd0) begin
+        if (pending_op == POP_DMA) begin
+          // ── the DMA write (WP §3.11): the sharers are invalidated, so the
+          // inline data goes straight into the bank and the DMA is acked.
+          dma_finish;
+        end else if (phase == 2'd0) begin
           bank_req_valid  = 1'b1;
           bank_req_addr   = dline;
           bank_req_source = SRC_REMOTE;
@@ -419,13 +463,18 @@ module dir_ctrl import tile_pkg::*; #(
     // ---- DIR_FWD_WAIT: absorb DATAFWD/PUTM/PUTS, await UNBLOCK ----
     else if (state == DIR_FWD_WAIT) begin
       // bank-read fallback after the owner released cleanly (PUTS row 1049)
-      if (phase == 2'd1 && bank_rsp_valid && !data_sent) begin
+      if (phase == 2'd1 && bank_rsp_valid && !data_sent && pending_op != POP_DMA) begin
         send(MSG_DATA, req_tile, dline, bank_rsp_rdata, 1'b0,
              (pending_op == POP_GETM));
         data_sent_d = 1'b1;
         phase_d     = 2'd0;
       end
-      if (!rxq_empty) begin
+      // ── the DMA write (WP §3.11): the owner's write-back is committed to
+      // the bank first (data_sent marks that), then the DMA's inline data is
+      // committed - so the DMA's data is the final value in the bank.
+      if (pending_op == POP_DMA && data_sent) begin
+        dma_finish;
+      end else if (!rxq_empty) begin
         if (h_msg == MSG_DATAFWD) begin
           pop = 1'b1;
           // Q29 interim ruling (R-B): reject-with-error. A second DATAFWD for
@@ -435,6 +484,21 @@ module dir_ctrl import tile_pkg::*; #(
           if (dfw_guard_valid && dfw_guard_addr == h_addr &&
               dfw_guard_src_mask[h_src]) begin
             dfw_dup = 1'b1;
+          end else if (pending_op == POP_DMA) begin
+            // the owner's write-back (DATAFWD) goes into the bank first
+            bank_req_valid    = 1'b1;
+            bank_req_is_write = 1'b1;
+            bank_req_dirty    = h_we;   // N3a: DATAFWD WE bit = dirty (owner held M)
+            bank_req_addr     = dline;
+            bank_req_wdata    = h_data;
+            bank_req_wstrb    = {LINE_BITS/8{1'b1}};
+            bank_req_source   = SRC_REMOTE;
+            valid_d           = 1'b1;              // B10: forward write allocates line
+            line_dirty_d      = h_we;
+            data_sent_d       = 1'b1;              // the write-back is committed
+            dfw_guard_valid_d    = 1'b1;
+            dfw_guard_addr_d     = h_addr;
+            dfw_guard_src_mask_d = dfw_src_bit;
           end else begin
             bank_req_valid    = 1'b1;
             bank_req_is_write = 1'b1;
@@ -627,7 +691,10 @@ module dir_ctrl import tile_pkg::*; #(
           dline_d      = h_addr;
           req_tile_d   = h_src;
           if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
-          else                   pending_op_d = POP_GETS;
+          else if (h_msg == MSG_DMA_WRITE) begin
+            pending_op_d = POP_DMA;
+            dma_line_d   = h_data;
+          end else                   pending_op_d = POP_GETS;
           phase_d      = 2'd0;
           data_sent_d  = 1'b0;
           state_d      = DIR_EVICT;
@@ -658,12 +725,17 @@ module dir_ctrl import tile_pkg::*; #(
         case (state)
         DIR_I: begin
           pop = 1'b1;
-          if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
+          if (h_msg == MSG_GETS || h_msg == MSG_GETM ||
+              (h_msg == MSG_DMA_WRITE && DMA_EN)) begin
             touch        = 1'b1;
             dline_d      = h_addr;
             req_tile_d   = h_src;
             if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
-            else                   pending_op_d = POP_GETS;
+            else if (h_msg == MSG_DMA_WRITE) begin
+              // the DMA write (WP §3.11): a GETM with the data inline
+              pending_op_d = POP_DMA;
+              dma_line_d   = h_data;
+            end else                   pending_op_d = POP_GETS;
             state_d      = DIR_MEM_WAIT;
             phase_d      = 2'd0;
             data_sent_d  = 1'b0;
@@ -691,8 +763,13 @@ module dir_ctrl import tile_pkg::*; #(
             pending_op_d = POP_GETS;
             serving_d    = 1'b1;
             phase_d      = 2'd0;
-          end else if (h_msg == MSG_GETM) begin
-            pending_op_d = POP_GETM;
+          end else if (h_msg == MSG_GETM || (h_msg == MSG_DMA_WRITE && DMA_EN)) begin
+            // the DMA write (WP §3.11) takes the GETM path: the sharers are
+            // invalidated (DIR_INV_WAIT) and the data rides inline.
+            if (h_msg == MSG_DMA_WRITE) begin
+              pending_op_d = POP_DMA;
+              dma_line_d   = h_data;
+            end else                   pending_op_d = POP_GETM;
             req_tile_d   = h_src;
             owner_d      = '0;
             sharers_d    = sharers & ~(1 << h_src);
@@ -708,10 +785,18 @@ module dir_ctrl import tile_pkg::*; #(
         end
 
         DIR_E: begin
-          if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
+          if (h_msg == MSG_GETS || h_msg == MSG_GETM ||
+              (h_msg == MSG_DMA_WRITE && DMA_EN)) begin
             pop = 1'b1;
             touch = 1'b1;
-            if (h_src == owner) begin
+            if (h_msg == MSG_DMA_WRITE && h_src == owner) begin
+              // the DMA overwrites the line it owns: its L1-lite copy is clean,
+              // so the bank takes the DMA's data and the DMA is acked.
+              req_tile_d   = h_src;
+              pending_op_d = POP_DMA;
+              dma_line_d   = h_data;
+              dma_finish;
+            end else if (h_src == owner) begin
               req_tile_d   = h_src;
               if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
             else                   pending_op_d = POP_GETS;
@@ -719,16 +804,19 @@ module dir_ctrl import tile_pkg::*; #(
               phase_d      = 2'd0;
             end else begin
               if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
-            else                   pending_op_d = POP_GETS;
+              else if (h_msg == MSG_DMA_WRITE) begin
+                pending_op_d = POP_DMA;
+                dma_line_d   = h_data;
+              end else pending_op_d = POP_GETS;
               req_tile_d   = h_src;
               sharers_d    = (1 << owner) | (1 << h_src);
               state_d      = DIR_FWD_WAIT;
               phase_d      = 2'd0;
               data_sent_d  = 1'b0;
-              if (h_msg == MSG_GETM)
-                send(MSG_FWD_GETM, owner, dline, '0, 1'b0, 1'b0);
-              else
+              if (h_msg == MSG_GETS)
                 send(MSG_FWD_GETS, owner, dline, '0, 1'b0, 1'b0);
+              else
+                send(MSG_FWD_GETM, owner, dline, '0, 1'b0, 1'b0);
             end
           end else if (h_msg == MSG_PUTS) begin
             pop = 1'b1;
@@ -764,10 +852,18 @@ module dir_ctrl import tile_pkg::*; #(
         end
 
         DIR_M: begin
-          if (h_msg == MSG_GETS || h_msg == MSG_GETM) begin
+          if (h_msg == MSG_GETS || h_msg == MSG_GETM ||
+              (h_msg == MSG_DMA_WRITE && DMA_EN)) begin
             pop = 1'b1;
             touch = 1'b1;
-            if (h_src == owner) begin
+            if (h_msg == MSG_DMA_WRITE && h_src == owner) begin
+              // the DMA overwrites the line it owns: the owner copy is dirty
+              // only in a CPU L1, so the bank takes the DMA's data.
+              req_tile_d   = h_src;
+              pending_op_d = POP_DMA;
+              dma_line_d   = h_data;
+              dma_finish;
+            end else if (h_src == owner) begin
               // not specified where the data comes from; bank is stale in DIR_M.
               // Unreachable in practice (an owner never GETS its own line).
               req_tile_d   = h_src;
@@ -777,16 +873,19 @@ module dir_ctrl import tile_pkg::*; #(
               phase_d      = 2'd0;
             end else begin
               if (h_msg == MSG_GETM) pending_op_d = POP_GETM;
-            else                   pending_op_d = POP_GETS;
+              else if (h_msg == MSG_DMA_WRITE) begin
+                pending_op_d = POP_DMA;
+                dma_line_d   = h_data;
+              end else pending_op_d = POP_GETS;
               req_tile_d   = h_src;
               sharers_d    = (1 << owner) | (1 << h_src);
               state_d      = DIR_FWD_WAIT;
               phase_d      = 2'd0;
               data_sent_d  = 1'b0;
-              if (h_msg == MSG_GETM)
-                send(MSG_FWD_GETM, owner, dline, '0, 1'b0, 1'b0);
-              else
+              if (h_msg == MSG_GETS)
                 send(MSG_FWD_GETS, owner, dline, '0, 1'b0, 1'b0);
+              else
+                send(MSG_FWD_GETM, owner, dline, '0, 1'b0, 1'b0);
             end
           end else if (h_msg == MSG_PUTM) begin
             pop = 1'b1;
@@ -838,8 +937,9 @@ module dir_ctrl import tile_pkg::*; #(
       req_tile   <= '0;
       phase      <= 2'd0;
       inv_mask   <= '0;
-      data_sent  <= 1'b0;
-      serving    <= 1'b0;
+      data_sent    <= 1'b0;
+      serving      <= 1'b0;
+      dma_line     <= '0;
       evict_sub  <= EVICT_NONE;
       v_addr     <= '0;
       v_owner    <= '0;
@@ -888,6 +988,7 @@ module dir_ctrl import tile_pkg::*; #(
       inv_mask   <= inv_mask_d;
       data_sent  <= data_sent_d;
       serving    <= serving_d;
+      dma_line   <= dma_line_d;
       evict_sub  <= evict_sub_d;
       v_addr     <= v_addr_d;
       v_owner    <= v_owner_d;
