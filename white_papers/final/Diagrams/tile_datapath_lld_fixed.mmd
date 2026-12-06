@@ -1,0 +1,305 @@
+flowchart LR
+    %% Styling Definitions to Match PDF Color Coding
+    classDef coreStyle fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef cacheStyle fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef ctrlStyle fill:#f3e8ff,stroke:#7e22ce,stroke-width:2px,color:#4c1d95
+    classDef decStyle fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef routerStyle fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    classDef extStyle fill:#e5e7eb,stroke:#4b5563,stroke-width:2px,color:#1f2937
+    classDef memStyle fill:#dcfce7,stroke:#15803d,stroke-width:2px,color:#14532d
+    classDef subBlock fill:#ffffff,stroke:#9ca3af,stroke-width:1px,color:#111827
+
+    %% ==========================================
+    %% EXTERNAL: CORE
+    %% ==========================================
+    subgraph CORE ["CORE (Stimulus / Processor)"]
+        direction TB
+        c1["load / store / flush"]:::subBlock
+        c2["no fence / atomic"]:::subBlock
+        c3["1 outstanding miss"]:::subBlock
+    end
+    class CORE coreStyle
+
+    %% ==========================================
+    %% MAIN TILE BOUNDARY
+    %% ==========================================
+    subgraph TILE ["Tile (Tile 0 / 1 / 2 / 3 identical)"]
+        direction LR
+
+        %% L1 CACHE
+        subgraph L1 ["L1 CACHE (private)"]
+            direction TB
+            l1_req["REQ channel (from core)"]:::subBlock
+            l1_rsp["RSP channel (to core)"]:::subBlock
+            l1_snp["SNOOP channel:<br/>INV / FWD / PUTACK in<br/>INVACK / DATAFWD out"]:::subBlock
+            l1_tag["TAG array: 4 sets x 4 ways<br/>tag addr[31:8] 24 b + MESI 2 b"]:::subBlock
+            l1_dat["DATA array: 1 KB = 16 x 64 B"]:::subBlock
+            l1_fsm["MESI FSM:<br/>4 stable + 5 transient<br/>tree-PLRU, 3 b / set"]:::subBlock
+        end
+        class L1 cacheStyle
+
+        %% INTRA-TILE MUX
+        subgraph MUX ["INTRA-TILE MUX"]
+            direction TB
+            m_loc["Local <-> Home Dir path"]:::subBlock
+            m_rem["Remote <-> NIC path"]:::subBlock
+            m_mrg["REQ / EVICT / RESP merge"]:::subBlock
+            m_rx["RX route by msg type:<br/>DATA -> L1 fill<br/>INV / FWD / PUTACK -> L1 snoop<br/>requests / acks -> Dir"]:::subBlock
+        end
+        class MUX ctrlStyle
+
+        %% ADDRESS DECODER
+        subgraph DEC ["ADDRESS DECODER (Home Match)"]
+            direction TB
+            d_eq["home = addr[12:11]"]:::subBlock
+            d_chk["home == TILE_ID ?"]:::subBlock
+        end
+        class DEC decStyle
+
+        %% DIRECTORY ARRAY
+        subgraph DIR_ARR ["DIRECTORY ARRAY"]
+            direction TB
+            da_ent["32 entries x 32 b<br/>(10 b used, 22 b pad)"]:::subBlock
+            da_fmt["V | sharers[4] | owner[2] | state[3]"]:::subBlock
+        end
+        class DIR_ARR cacheStyle
+
+        %% DIRECTORY CONTROLLER + DTR
+        subgraph DIR_CTRL ["DIRECTORY CONTROLLER + DTR"]
+            direction TB
+            dc_fsm["8-state FSM: I S E M<br/>+ 4 transient (MEM_WAIT,<br/>FWD_WAIT, INV_WAIT, EVICT)"]:::subBlock
+            dc_dtr["DTR: pending op, requester,<br/>evict sub-state, victim,<br/>victim dirty"]:::subBlock
+        end
+        class DIR_CTRL ctrlStyle
+
+        %% BANK ARBITER
+        subgraph ARB ["BANK ARBITER"]
+            direction TB
+            arb_q["queues: local req,<br/>remote req, mem fill / WB<br/>-> one L2 port"]:::subBlock
+        end
+        class ARB ctrlStyle
+
+        %% L2 BANK
+        subgraph L2 ["L2 BANK (home slice)"]
+            direction TB
+            l2_tag["TAG: 32 x 21 b<br/>(addr[31:13], addr[7:6])"]:::subBlock
+            l2_dat["DATA: 2 KB = 32 x 64 B<br/>(8 sets x 4 ways)"]:::subBlock
+            l2_plru["tree-PLRU, 3 b / set"]:::subBlock
+        end
+        class L2 cacheStyle
+
+        %% NIC
+        subgraph NIC ["NIC (Packetise / Decode)"]
+            direction TB
+            nic_tx["TX: msg class -> VC,<br/>FIFO per VC, header LEN,<br/>credit gate"]:::subBlock
+            nic_rx["RX: decode,<br/>VC check -> MUX"]:::subBlock
+        end
+        class NIC ctrlStyle
+
+        %% 5-PORT XY ROUTER
+        subgraph RTR ["5-PORT XY ROUTER"]
+            direction TB
+            r_pipe["RC | VA | SA | ST"]:::subBlock
+            r_buf["4 VCs x 4 flits / port,<br/>credit 4 b, wormhole"]:::subBlock
+            r_arb["Arbitration: RESP > INV ><br/>FWD > REQ, age escape at 5 rounds (confirmed, ruling B1), round-robin per output"]:::subBlock
+            r_loc["Local port = NIC"]:::subBlock
+        end
+        class RTR routerStyle
+
+        %% MESH PORTS
+        subgraph MPN ["MESH PORT N INTERFACE"]
+            direction TB
+            mpn_o["OUT: flit[63:0], vc[1:0], valid"]:::subBlock
+            mpn_i["IN: flit[63:0], vc[1:0], valid"]:::subBlock
+        end
+        class MPN cacheStyle
+
+        subgraph MPE ["MESH PORT E INTERFACE"]
+            direction TB
+            mpe_o["OUT: flit[63:0], vc[1:0], valid"]:::subBlock
+            mpe_i["IN: flit[63:0], vc[1:0], valid"]:::subBlock
+        end
+        class MPE cacheStyle
+
+        subgraph MPS ["MESH PORT S INTERFACE"]
+            direction TB
+            mps_o["OUT: flit[63:0], vc[1:0], valid"]:::subBlock
+            mps_i["IN: flit[63:0], vc[1:0], valid"]:::subBlock
+        end
+        class MPS cacheStyle
+
+        subgraph MPW ["MESH PORT W INTERFACE"]
+            direction TB
+            mpw_o["OUT: flit[63:0], vc[1:0], valid"]:::subBlock
+            mpw_i["IN: flit[63:0], vc[1:0], valid"]:::subBlock
+        end
+        class MPW cacheStyle
+
+        %% MEMORY PORT INTERFACE
+        subgraph MEM_IF ["MEMORY PORT INTERFACE"]
+            direction TB
+            mif_rd["RD channel"]:::subBlock
+            mif_wr["WR channel"]:::subBlock
+            mif_bs["1-cycle backing store"]:::subBlock
+        end
+        class MEM_IF cacheStyle
+    end
+
+    %% ==========================================
+    %% EXTERNAL: NEIGHBOUR ROUTERS & MEMORY
+    %% ==========================================
+    NRN["NEIGHBOUR ROUTER N"]:::extStyle
+    NRE["NEIGHBOUR ROUTER E"]:::extStyle
+    NRS["NEIGHBOUR ROUTER S<br/>(tied off at corner)"]:::extStyle
+    NRW["NEIGHBOUR ROUTER W<br/>(tied off at corner)"]:::extStyle
+    MEM["MEMORY<br/>(local, one per tile)<br/>off the NoC path"]:::memStyle
+
+    %% ==========================================
+    %% CONNECTIONS & SIGNALS
+    %% ==========================================
+
+    %% Core <-> L1 Cache
+    CORE -->|req_valid| L1
+    L1 -->|req_ready| CORE
+    CORE -->|"req_type[1:0]"| L1
+    CORE -->|"req_addr[31:0]"| L1
+    CORE -->|"req_wdata[63:0]"| L1
+    L1 -->|rsp_valid| CORE
+    L1 -->|"rsp_rdata[63:0]"| CORE
+    L1 -->|rsp_hit| CORE
+    L1 -->|rsp_ack| CORE
+
+    %% L1 Cache <-> Intra-Tile MUX
+    L1 -->|miss_*| MUX
+    MUX -->|fill_*| L1
+    L1 -->|evict_*| MUX
+    MUX -->|snoop_*| L1
+    L1 -->|snoop_rsp_*| MUX
+
+    %% Intra-Tile MUX <-> Address Decoder
+    MUX -->|"addr[12:11]"| DEC
+    DEC -.->|sel_*| MUX
+
+    %% Intra-Tile MUX <-> Directory Controller
+    MUX -->|dir_req| DIR_CTRL
+    DIR_CTRL -->|dir_rsp| MUX
+
+    %% Intra-Tile MUX <-> NIC
+    MUX -->|"tx_msg (remote requests / responses)"| NIC
+    NIC -->|"rx_msg (remote messages in)"| MUX
+
+    %% Directory Controller <-> Directory Array
+    DIR_CTRL <-->|dir_entry rd/wr| DIR_ARR
+
+    %% Directory Controller <-> Bank Arbiter <-> L2 Bank
+    DIR_CTRL <--> ARB
+    ARB <-->|"l2_req / l2_rdata<br/>(single serialized port)"| L2
+
+    %% L2 Bank <-> Memory Port Interface
+    L2 <-->|"fill / WB (L2 miss read, DIR_EVICT write-back)"| MEM_IF
+
+    %% Memory Port Interface <-> Local Memory
+    MEM_IF -->|mem_rd| MEM
+    MEM_IF -->|mem_wr| MEM
+    MEM_IF -->|"mem_addr[31:0]"| MEM
+    MEM_IF -->|"mem_wdata[511:0]"| MEM
+    MEM -->|"mem_rdata[511:0]"| MEM_IF
+    MEM -->|mem_ready| MEM_IF
+
+    %% NIC <-> 5-Port XY Router
+    NIC -->|flit_tx| RTR
+    RTR -->|"flit_rx (+ credit)"| NIC
+
+    %% 5-Port XY Router <-> Mesh Port Interfaces
+    RTR <-->|"flit + credit (both ways)"| MPN
+    RTR <-->|"flit + credit (both ways)"| MPE
+    RTR <-->|"flit + credit (both ways)"| MPS
+    RTR <-->|"flit + credit (both ways)"| MPW
+
+    %% Mesh Port N <-> Neighbour Router N
+    MPN -->|"flit_out[63:0]"| NRN
+    MPN -->|"flit_out_vc[1:0], _valid"| NRN
+    NRN -->|"credit_in[3:0]"| MPN
+    NRN -->|"flit_in[63:0]"| MPN
+    NRN -->|"flit_in_vc[1:0], _valid"| MPN
+    MPN -->|"credit_out[3:0]"| NRN
+
+    %% Mesh Port E <-> Neighbour Router E
+    MPE -->|"flit_out[63:0]"| NRE
+    MPE -->|"flit_out_vc[1:0], _valid"| NRE
+    NRE -->|"credit_in[3:0]"| MPE
+    NRE -->|"flit_in[63:0]"| MPE
+    NRE -->|"flit_in_vc[1:0], _valid"| MPE
+    MPE -->|"credit_out[3:0]"| NRE
+
+    %% Mesh Port S <-> Neighbour Router S
+    MPS -->|"flit_out[63:0]"| NRS
+    MPS -->|"flit_out_vc[1:0], _valid"| NRS
+    NRS -->|"credit_in[3:0]"| MPS
+    NRS -->|"flit_in[63:0]"| MPS
+    NRS -->|"flit_in_vc[1:0], _valid"| MPS
+    MPS -->|"credit_out[3:0]"| NRS
+
+    %% Mesh Port W <-> Neighbour Router W
+    MPW -->|"flit_out[63:0]"| NRW
+    MPW -->|"flit_out_vc[1:0], _valid"| NRW
+    NRW -->|"credit_in[3:0]"| MPW
+    NRW -->|"flit_in[63:0]"| MPW
+    NRW -->|"flit_in_vc[1:0], _valid"| MPW
+    MPW -->|"credit_out[3:0]"| NRW
+
+    %% arrow colours per legend
+    linkStyle 0 stroke:#2563eb
+    linkStyle 1 stroke:#dc2626
+    linkStyle 2 stroke:#2563eb
+    linkStyle 3 stroke:#2563eb
+    linkStyle 4 stroke:#2563eb
+    linkStyle 5 stroke:#dc2626
+    linkStyle 6 stroke:#dc2626
+    linkStyle 7 stroke:#dc2626
+    linkStyle 8 stroke:#dc2626
+    linkStyle 9 stroke:#2563eb
+    linkStyle 10 stroke:#dc2626
+    linkStyle 11 stroke:#2563eb
+    linkStyle 12 stroke:#dc2626
+    linkStyle 13 stroke:#2563eb
+    linkStyle 16 stroke:#2563eb
+    linkStyle 17 stroke:#dc2626
+    linkStyle 18 stroke:#2563eb
+    linkStyle 19 stroke:#dc2626
+    linkStyle 24 stroke:#2563eb
+    linkStyle 25 stroke:#2563eb
+    linkStyle 26 stroke:#2563eb
+    linkStyle 27 stroke:#2563eb
+    linkStyle 28 stroke:#2563eb
+    linkStyle 29 stroke:#dc2626
+    linkStyle 30 stroke:#2563eb
+    linkStyle 31 stroke:#dc2626
+    linkStyle 32 stroke:#1e3a8a,stroke-width:2px
+    linkStyle 33 stroke:#1e3a8a,stroke-width:2px
+    linkStyle 34 stroke:#1e3a8a,stroke-width:2px
+    linkStyle 35 stroke:#1e3a8a,stroke-width:2px
+    linkStyle 36 stroke:#2563eb
+    linkStyle 37 stroke:#2563eb
+    linkStyle 38 stroke:#dc2626
+    linkStyle 39 stroke:#dc2626
+    linkStyle 40 stroke:#dc2626
+    linkStyle 41 stroke:#2563eb
+    linkStyle 42 stroke:#2563eb
+    linkStyle 43 stroke:#2563eb
+    linkStyle 44 stroke:#dc2626
+    linkStyle 45 stroke:#dc2626
+    linkStyle 46 stroke:#dc2626
+    linkStyle 47 stroke:#2563eb
+    linkStyle 48 stroke:#2563eb
+    linkStyle 49 stroke:#2563eb
+    linkStyle 50 stroke:#dc2626
+    linkStyle 51 stroke:#dc2626
+    linkStyle 52 stroke:#dc2626
+    linkStyle 53 stroke:#2563eb
+    linkStyle 54 stroke:#2563eb
+    linkStyle 55 stroke:#2563eb
+    linkStyle 56 stroke:#dc2626
+    linkStyle 57 stroke:#dc2626
+    linkStyle 58 stroke:#dc2626
+    linkStyle 59 stroke:#2563eb
