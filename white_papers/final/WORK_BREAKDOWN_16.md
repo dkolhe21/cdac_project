@@ -2,7 +2,7 @@
 
 **Source of truth:** `FINAL_whitepaper_v3.0.md` (v3.0) + `SPEC_SHEET.md` + the approved LLD PDF.
 **Status of every item below:** specified in the WP; **not yet implemented** in RTL, reference model or testbench.
-**Verifier:** run `python3 verify_patch_set.py --dir . --build-script build_diagrams_html.py` after any edit to the WP or the LLD `.md` sources (134 checks).
+**Verifier:** run `python3 verify_patch_set.py --dir . --build-script build_diagrams_html.py` after any edit to the WP or the LLD `.md` sources (137 checks).
 
 This document maps each of the 15 §16 items to (a) the normative rule(s) it realises, (b) the RTL module that owns it, (c) the SVA/formal assertion category that guards it, (d) the reference-model shadow that must agree with it, and (e) its dependency order. It is the entry point for the RTL phase; every §8 claim in the WP is still "Planned — milestone N" until the corresponding row below is green.
 
@@ -270,7 +270,7 @@ Until all three are green, the corresponding §8 claim stays "Planned — milest
 
 ## 5. Notes
 
-- The 134-check verifier (`verify_patch_set.py`) guards the *specification*; it does not guard the RTL. Run it after any WP or LLD edit, including edits made during the RTL phase, because the reference model and the SVA set must move in lockstep with the WP.
+- The 137-check verifier (`verify_patch_set.py`) guards the *specification*; it does not guard the RTL. Run it after any WP or LLD edit, including edits made during the RTL phase, because the reference model and the SVA set must move in lockstep with the WP.
 - The DMA L1-lite FSM (§12 item 10) is the one gated open item that blocks §16.11; it must be specified before the DMA week.
 - The age threshold's empirical value (§12 item 8) and the bank service order (§12 item 9) are deliberately left open; the RTL may choose either, but the choice must be recorded in §3.5 / §3.7 before sign-off.
 - The coverage bin list (§12 item 2) and the *T*-counting mechanism (§12 item 7) are testbench-side and do not block any §16 item.

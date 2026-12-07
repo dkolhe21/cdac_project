@@ -656,8 +656,6 @@ def main() -> int:
 
     # ---------------- self-consistency: the stated check count must equal the count actually run
     _PENDING_GUARDS = {"J1": 3, "J3": 2, "J2": 1}
-    # why: the docs still quote the 134-check package count, but this gate now runs 3 checks more (J7/J7b/D1/D3 added, the HTML byte-in-sync check removed).
-    _CHECKS_BEYOND_QUOTE = 3
 
     # J4 (ruling B6): a same-line INV aborts the L1's outstanding miss.
     _r6 = re.search(r"^6\. \*\*Receptivity.*$", wp, re.M)
@@ -722,7 +720,7 @@ def main() -> int:
 
     if wb and not args.partial:
         stated_all = [int(x) for x in re.findall(r"(\d+)[- ]checks?\b", wb)]
-        exp1 = len(results) + _PENDING_GUARDS["J1"] - _CHECKS_BEYOND_QUOTE
+        exp1 = len(results) + _PENDING_GUARDS["J1"]
         check("J1", "every count the breakdown quotes for the verifier equals the count actually run",
               bool(stated_all) and all(x == exp1 for x in stated_all),
               f"breakdown quotes {stated_all}; verifier runs {exp1}")
@@ -736,7 +734,7 @@ def main() -> int:
     if sl and not args.partial:
         m_cnt2 = re.search(r"reports\s+(\d+)\s*/\s*(\d+)", sl)
         stated2 = int(m_cnt2.group(2)) if m_cnt2 else None
-        exp2 = len(results) + _PENDING_GUARDS["J2"] - _CHECKS_BEYOND_QUOTE
+        exp2 = len(results) + _PENDING_GUARDS["J2"]
         check("J2", "the count the slice's exit criteria quote equals the count actually run",
               stated2 == exp2,
               f"slice quotes {stated2}; verifier runs {exp2}")
