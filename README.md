@@ -42,7 +42,7 @@ syn/fpga/             FPGA constraints (.xdc) only
 scripts/              docs gate, package verifier, diagram build
 docs/                 architecture, decision log, problem log, verification plan, report
 white_papers/final/   authoritative specification package
-REPORT.md, QUESTIONS.md   audit trail of the verification work
+audit/                the verification audit trail (REPORT.md, QUESTIONS.md, ram_history.md)
 ```
 
 ## Getting started
