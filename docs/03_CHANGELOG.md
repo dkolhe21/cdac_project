@@ -16,6 +16,7 @@ All notable changes and implementation iterations for the Cache-Coherent Tiled M
 | M4 — cpu_tile + mesh_top + fpga_top | Week 6 | Pending |
 | M5 — FPGA validation (JTAG bridge) | Week 7 | Pending |
 | M6 — DMA tile (4×4, Week-8 gate) | Week 8 | Gated |
+| Synthesis round (XC7Z020) | 2026-12-08 | ✅ Done, over budget — 277k LUTs / WNS −111.8 ns; three paths documented (C/A/B), Path C recommended |
 
 ## [Unreleased] - 2026-11-04
 ### Added

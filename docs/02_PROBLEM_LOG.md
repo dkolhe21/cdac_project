@@ -5,6 +5,22 @@
 
 Format: Symptom → Reproduction → Root cause → Resolution → Verification → Lesson
 
+## P-011: Synthesis found the XC7Z020 budget exceeded by 13.9x
+
+**Found:** 2026-12-08 (Vivado 2026.1 synthesis round)
+
+**Symptom**: Synthesis completes (rc=0 after the fpga_mem BRAM fix) but utilization is 277,324 LUTs (target ≤ 20,000, device 53,200) and WNS is −111.769 ns (target ≥ 0, achieved ~8 MHz).
+
+**Reproduction**: `source /mnt/Code/vivado/2026.1/Vivado/settings64.sh && vivado -mode batch -source syn/fpga/synth.tcl` (part `xc7z020clg484-1`); read `syn/fpga/reports/utilization_summary.rpt` and `syn/fpga/reports/timing.rpt`.
+
+**Root cause**: the design's buffering architecture (per-source, per-VC FIFOs, wide 512-bit data paths through multi-ported muxes) is sized for a larger device. Per-module breakdown: dir_ctrl 85k, intra_tile_mux 53.7k, l1_mesi_ctrl 45.3k, l2_ctrl 38.7k, router 35.8k LUTs.
+
+**Resolution**: not fixed in this round. Three paths (C = simulation deliverable, recommended; A = re-architect, 4-6 weeks; B = bigger FPGA, does not fix timing) documented in syn/fpga/SYNTHESIS_NOTES.md and the project report (§5-7).
+
+**Verification**: the synthesis numbers are reproducible via syn/fpga/synth.tcl; the RTL is unchanged from the 137/137 verified state.
+
+**Lesson**: synthesis is a verification level, not a build step. Running it at the end of a 10-phase simulation-verified project answered the "does it fit?" question that no amount of simulation can answer.
+
 ## P-001: L1_TAG_W computed as 26 b instead of 24 b
 
 **Symptom**: `L1_TAG_W = ADDR_W - L1_SET_LO` evaluates to 32-6=26, but WP §3.6 states the stored L1 tag is addr[31:8] = 24 bits.
