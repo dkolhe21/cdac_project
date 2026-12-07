@@ -56,6 +56,10 @@ Evidence artifacts `REPORT.md` / `ram.log` / `QUESTIONS.md` are written during e
 | 47 | Step 6.2: the DMA device tile's **engine core** - `rtl/dma/dma_tile.sv` (new): the two-channel line-granular copy engine over an explicit request/ack port, its memory-mapped register file (per channel: `SRC_LO` 0x00, `DST_LO` 0x04, `LEN` 0x08, `CTRL` 0x0C, `STATUS` 0x10, `COUNT` 0x14; channel 1 at +0x20) and the **B4 gate**: `DMA_EN = 0` leaves the data path completely inactive (no `rd_valid`, no `wr_valid`) while the registers still answer reads, and `DMA_EN = 1` with `TILE_COUNT_P != 16` (the 2x2 misuse) fires `A_B4_NO_DMA_2X2` once and keeps the data path unreachable even when the registers are driven and the channel is started ; `LEN` is a BYTE length and the baseline is 64 bytes = one cache line (the 9 of WP §3.8 is the PACKET flit count, not the register value) and a LEN that is not 64 sets `STATUS.error` and aborts the channel ; the NoC / coherence wrapper (WP §3.11's `DMA_WRITE` as a GETM, `DMA_ACK`, a DMA L1-lite) is explicitly **out of scope** for this step (the module header says so) ; the new suite `tb_rtl_evidence/directed_dma_4x4/` (3 tests: the single-line copy, the two channels at once, the B4 gate), red-first 3/3 FAIL against the stub and 2/3 (the gate test alone) against the pre-gate engine, then 3/3 PASS; 6 mutation probes, 6 caught | Done | `make -C tb_rtl_evidence/directed_dma_4x4 DMA_TILE=/tmp/opencode/f52/dma_tile_stub_pre62.sv` (red-first A) ; `make -C tb_rtl_evidence/directed_dma_4x4 DMA_TILE=/tmp/opencode/f52/dma_tile_pre_gate62.sv` (red-first B) ; `make -C tb_rtl_evidence/directed_dma_4x4` (green) ; `python3 /tmp/opencode/f52/mut62.py` ; `python3 /tmp/opencode/f52/lint_new62.py` (the canonical 25 rules, standalone) ; `verilator --lint-only -Wall -Wno-fatal -Irtl/pkg lint/verilator.vlt --top-module dma_tile rtl/pkg/tile_pkg.sv rtl/l2/l2_bank.sv rtl/dma/dma_tile.sv` ; `iverilog -g2012 -DSYNTHESIS -Wall -Irtl/pkg -o /tmp/opencode/f52/dma_tile_syn.vvp rtl/pkg/tile_pkg.sv rtl/l2/l2_bank.sv rtl/dma/dma_tile.sv` | RED-A (the stub): `** TESTS=3 PASS=0 FAIL=3 SKIP=0                            4250.01           0.06      75599.39  **` ; RED-B (the pre-gate engine): `** TESTS=3 PASS=2 FAIL=1 SKIP=0                             460.01           0.02      29919.12  **` (the gate test alone) ; GREEN: `** TESTS=3 PASS=3 FAIL=0 SKIP=0                            1820.01           0.02     117696.96  **` ; MUTATIONS: `MUTATIONS: 6/6 caught` ; LINT: `RESULT: PASS - 25/25 coding-rule checks passed` ; VERILATOR: `exit 0`, only the allow-listed `UNUSEDSIGNAL` / `UNUSEDPARAM` ; SYNTH: `iverilog -DSYNTHESIS rc=0` ; the full blocks are in the Step 6.2 section below |
 | 48 | The step-6.2 acceptance: the full regression (28 suites, the DMA suite among them) + lint (52/52 verilator, 58/58 full, 25/25 standalone for the DMA engine) + FROZEN (3/3) + the gate (137/137) + the hourly RAM entry | Done | `/tmp/opencode/f52/regress_61.sh` (the 28 suites + lint + FROZEN + gate) ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/f52/lint_new62.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed` ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; RAM: `2026-12-06 15:11:09 | step 6.2 round: ...` ; every suite's `TESTS=` line is in the Step 6.2 section below |
 | 49 | FINAL ACCEPTANCE: the whole RTL pass (steps 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 6.1, 6.2) - the full regression (28 suites + the 20 mutation probes) + lint (52/52 verilator, 58/58 full, 50/50 standalone for the step-6.1 modules, 25/25 for the DMA engine) + FROZEN (3/3) + the gate (137/137) + the `-DSYNTHESIS` elaboration of **all twelve** RTL modules (`iverilog -g2012 -DSYNTHESIS -Wall` exit 0 each, no line other than Icarus's `sorry:` notes) + the hourly RAM entry ; **the committed tree was re-checked on its own** (`git archive HEAD` into an empty directory): all 27 of its suite-runs are green, the 20 mutation probes are 20/20, the lint is 52/52 + 58/58 + 50/50 + 25/25 and the FROZEN hashes are 3x OK - the gate there is **132/137**, the five failures being the document-level checks of `white_papers/final/` (the ledger rows AM/AN, the diagrams HTML, the slice's count), which the collaborators' uncommitted white-paper stream fixes in the working tree (137/137) ; the pass's honest limits are listed in the final section (no formal re-run, no synthesis / bitstream / board bring-up, the DMA is the engine core only, the 2x2 build is the only mesh, the frozen directory's stale-UNBLOCK wart stays) | Done (the **formal re-run and the FPGA image are deferred** - no `sby` / `vivado` on this host) | `/tmp/opencode/f52/regress_61.sh` (the 28 suites + lint + FROZEN + gate) ; `zsh /tmp/opencode/f52/syn_final.sh` (the 12 `-DSYNTHESIS` elaborations) ; `git archive HEAD | tar -x -C /tmp/opencode/f52/final_clean` + `zsh /tmp/opencode/f52/regress_clean.sh` (the committed tree on its own) + `python3 scripts/verify_patch_set.py` in that tree ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/f52/lint_new61.py` ; `python3 /tmp/opencode/f52/lint_new62.py` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `free -m` | LINT: `RESULT: PASS - 52/52 coding-rule checks passed` and `RESULT: PASS - 58/58 coding-rule checks passed` and `RESULT: PASS - 50/50 coding-rule checks passed` and `RESULT: PASS - 25/25 coding-rule checks passed` ; SYNTH: `SYNTHESIS: PASS (12/12 modules)` ; FROZEN: 3x `OK` ; GATE (the working tree): `RESULT: PASS - 137/137 checks passed` ; GATE (the clean `git archive HEAD` tree): `RESULT: FAIL - 132/137 checks passed` (S2a, S2b, D1, D3, J2 - all document-level, all in `white_papers/final/`, **no RTL check fails**) ; RAM: `2026-12-06 15:15:47 | final RTL acceptance: ...` ; every suite's `TESTS=` line is in the final section below |
+| 50 | Phase D — the stale-UNBLOCK fix, reworked per the ruling (**drop-on-arrival**: a stale UNBLOCK never enters the RX mailbox; `dir_ctrl.sv` unfrozen a first time, `3e60bae`) | Done | `make -C tb_rtl_evidence/directed_stale_unblock` (red-first against the reverted RTL) ; `zsh /tmp/opencode/f52/regress_62.sh` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `zsh /tmp/opencode/f52/syn_final.sh` | RED: `** TESTS=4 PASS=1 FAIL=3 SKIP=0 **` ; GREEN: `** TESTS=4 PASS=4 FAIL=0 SKIP=0 **` ; REGRESSION: `REGRESSION: PASS` (29 suites) ; LINT: 52/52 + 58/58 + 50/50 ; FROZEN: 3x `OK` ; GATE: `RESULT: PASS - 137/137 checks passed` ; SYNTH: `SYNTHESIS: PASS (12/12 modules)` ; the full block is in the Phase D section below |
+| 51 | Phase F1 — the DMA_WRITE coherence path (the directory serves the DMA exactly as it serves a cache: `DMA_WRITE` = a GETM, `MSG_DMA_ACK`, the bank-first write-back ordering; `dma_tile` gains the NoC flit interface and the 2×2 L1-lite; `dir_ctrl.sv` unfrozen a second time, `05b083a`) | Done | `make -C tb_rtl_evidence/directed_dma_write` (red-first against the pre-F1 RTL) ; `make -C tb_rtl_evidence/directed_dma_4x4` ; the 20 mutation probes ; the full regression ; lint ; FROZEN ; the gate ; `-DSYNTHESIS` | RED: `** TESTS=4 PASS=0 FAIL=4 SKIP=0 **` ; GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0 **` ; `dma_4x4`: `** TESTS=3 PASS=3 FAIL=0 SKIP=0 **` ; MUTATIONS: `20/20` ; REGRESSION: `REGRESSION: PASS` (30 suites) ; the full block is in the Phase F1 section below |
+| 52 | Phase F2 — the 4×4 mesh: `mesh_top` generalised to the coordinate rule of WP §3.6 (`TILE_ID = N·X + Y`, the corner tie-offs, the XY route), the DMA as the 16th slot (`rtl/dma/dma_mesh_tile.sv`), `cpu_tile` enabling the directory's DMA service in the 4×4 build | Done | `make -C tb_rtl_evidence/directed_mesh_4x4` (red-first against the pre-F2 RTL) ; the full regression ; `python3 /tmp/opencode/f52/lint_f2.py .` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` ; `iverilog -g2012 -DSYNTHESIS` (the 4×4 build) | RED: `** TESTS=5 PASS=0 FAIL=5 SKIP=0 **` ; GREEN: `** TESTS=5 PASS=5 FAIL=0 SKIP=0 **` (T1 17360 ns, T2 5840 ns, T3 4140 ns, T4 10300 ns, T5 7070 ns) ; LINT: `RESULT: PASS - 75/75 coding-rule checks passed` ; FROZEN: 3x `OK` (nothing frozen changed) ; GATE: `RESULT: PASS - 137/137 checks passed` ; the full block is in the Phase F2 section below |
+| 53 | Phase G — the final acceptance of the `rtl-build` branch: the full regression (31 suite-runs + the 20 mutation probes) green in the working tree **and** in a clean `git archive HEAD` (30 of 31 — `directed_b10_putm` is untracked), the five lint passes (52/52 + 58/58 + 50/50 + 25/25 + 75/75), FROZEN 3/3, the spec-package gate 137/137 in both trees, the `-DSYNTHESIS` elaboration of all 12 modules + the 4×4 build, and the hourly RAM entry | Done (the **formal re-run and the FPGA image stay deferred** — no `sby` / `vivado` on this host) | `zsh /tmp/opencode/f52/regress_f2.sh` ; `git archive HEAD \| tar -x -C /tmp/opencode/f52/final_f2` + `zsh /tmp/opencode/f52/regress_f2.sh /tmp/opencode/f52/final_f2` ; `python3 lint/check_rules.py --verilator` ; `python3 lint/check_rules.py` ; `python3 /tmp/opencode/f52/lint_new61.py .` ; `python3 /tmp/opencode/f52/lint_new62.py .` ; `python3 /tmp/opencode/f52/lint_f2.py .` ; `md5sum -c rtl/FROZEN.md5` ; `python3 scripts/verify_patch_set.py` (both trees) ; `zsh /tmp/opencode/f52/syn_final.sh` ; `free -m` | LINT: `RESULT: PASS - 52/52` + `58/58` + `50/50` + `25/25` + `75/75` ; FROZEN: 3x `OK` ; GATE (the working tree): `RESULT: PASS - 137/137 checks passed` ; GATE (the clean `git archive HEAD` tree): `RESULT: PASS - 137/137 checks passed` ; SYNTH: `SYNTHESIS: PASS (12/12 modules)` + the 4×4 build `rc=0` ; REGRESSION: `REGRESSION: PASS` (both trees) ; the full block is in the Phase G section below |
 
 
 ## G1-explorer block (verbatim)
@@ -10482,14 +10486,277 @@ the L1-lite, the engine FSM). The regression target `directed_dma_4x4` stays 3/3
 
 ---
 
-## Phase F2 — 4x4 Mesh Integration
+## Phase F2 — 4x4 Mesh Integration (Red-First → implemented)
 
-**Not started.** Would require:
-- 4x4 `mesh_top` with TILE_ID = 4*X + Y mapping
-- Corner tie-offs per WP §3.6 extended to 4x4
-- XY routing across 4x4 (T0→T15 = 6 hops)
-- Cross-mesh coherence (4 non-adjacent tiles)
-- DMA_WRITE over 4x4 mesh
+New suite: `tb_rtl_evidence/directed_mesh_4x4/` — the red-first bench is commit `048a84f` (F2.1);
+the implementation and the corrected expectations land in the F2 commit `48d741c` (F2.2).
+
+| Test | Description | Red (pre-F2 RTL) | Green |
+|------|-------------|------------------|-------|
+| T1 | the 16 slots' TILE_ID = N·X + Y (WP §3.6): every CPU tile reads a line homed at another tile and the home directory names the requester as owner | **FAIL** | **PASS** (17360 ns) |
+| T2 | the corner tie-offs — T0:N,E / T3:S,E / T12:N,W / T15:S,W and the edges (T1,T2 off W; T4,T8 off S; T7,T11 off N; T13,T14 off E): a tied-off port carries nothing, an active port carries the traffic | **FAIL** | **PASS** (5840 ns) |
+| T3 | the six-hop route T0 ↔ T15 (the router is XY = X first, then Y) | **FAIL** | **PASS** (4140 ns) |
+| T4 | cross-mesh coherence: two remote readers share a line, the DMA reads it (a GETS), then a far writer (T0) invalidates the sharers across the mesh | **FAIL** | **PASS** (10300 ns) |
+| T5 | a DMA_WRITE over the 4×4 (the DMA at T15 → the home tile → the invalidation sweep → the DMA's INVACK) | **FAIL** | **PASS** (7070 ns) |
+
+```
+red-first (the F2.1 bench against the pre-F2 RTL):  ** TESTS=5 PASS=0 FAIL=5 SKIP=0 **
+green:                                             ** TESTS=5 PASS=5 FAIL=0 SKIP=0 **
+```
+
+**What changed in the RTL**
+
+- `rtl/mesh/mesh_top.sv` — generalised from the 2×2-only peer table to the coordinate rule of
+  WP §3.6: `TILE_ID = N·X + Y` (X = T/N west→east, Y = T%N south→north), the N port is +Y, the S
+  port is −Y, the E port is +X, the W port is −X. The formula reproduces the normative 2×2 corner
+  table (T0:N,E / T1:S,E / T2:N,W / T3:S,W) exactly and extends it to the 4×4. The tripwire
+  `A_MESH_2X2` became `A_MESH_N` (N ≠ 2 and N ≠ 4 is an error). The port list is UNCHANGED, so
+  the committed 2×2 bench and the FPGA build are untouched.
+- `rtl/dma/dma_mesh_tile.sv` (new) — the 16th slot of the 4×4 is the DMA tile (WP §3.11: 15 CPU
+  tiles + 1 DMA tile = 15 L2 banks; the DMA slot's home code is reserved). The module carries the
+  5-port router, the DMA engine (`rtl/dma/dma_tile.sv`) and a TX shim FIFO between them (the
+  engine's NoC port is fire-and-forget, the router's LOCAL port is ready/valid; the shim carries
+  the packet's VC per flit). The DMA's tile-local master port is its REGISTER port (the DMA has no
+  core). The memory channel, the directory and the cache observability are tied off.
+- `rtl/tile/cpu_tile.sv` — `dir_ctrl #(.DMA_EN(N == 4))`: a CPU tile's directory serves the DMA's
+  GETS / DMA_WRITE in the 4×4 build and stays off in the committed 2×2 build (which is what
+  `dir_ctrl`'s `A_B4_NO_DMA_2X2` asserts).
+- `mesh_top` gained the parameter `DMA_EN` (default 1 only for N = 4).
+
+**The tie-off table's coordinate labels are transposed (not a WP conflict).** The supervisor's 4×4
+table lists the corners in {Y,X} order while the port assignments follow 4X+Y, so the labels read
+T0:N,E / T3:S,E / T12:N,W / T15:S,W. Implemented by coordinates (T12 = (X=3,Y=0), its N peer is
+T13), so WP §3.6's own 4×4 reading is reproduced exactly; the bench's T2 checks the links by
+coordinate, not by label.
+
+**Three bench expectations were wrong and were corrected (the implementation follows the WP and
+the RTL):**
+1. a hop is named by its RECEIVER — the router's credit-return pulse is registered on the tile
+   that CAPTURED the flit, so T2 accepts the capture at either end of the link;
+2. the XY route takes the X move FIRST: the DMA at (3,3) reaches tile 0 as 15 → 11 → 7 → 3 → 2 →
+   1 → 0 (3 west, then 3 south); the response VC carries the DATA/ACK (home → DMA) AND the DMA's
+   UNBLOCK (DMA → home, along the request's route), so T3 names both;
+3. a DMA read is a GETS (WP §3.11), so it does NOT invalidate the other sharers: T4 expects the
+   two readers to stay S and the DMA's copy to join them; the invalidation sweep over the mesh is
+   exercised by the far writer (T0's GETM invalidates T5, T10 and the DMA tile six hops away,
+   which answers with an INVACK).
+
+**The lint found four real defects, fixed in the same commit** (the Verilator allow-list stays
+UNUSEDSIGNAL / UNUSEDPARAM only): a DEFPARAM (now a parameter override list), five
+PINCONNECTEMPTY (the engine's unused direct path now goes to named wires), a WIDTHTRUNC (the DMA
+tile's `len_mismatch` is now per-VC, like the CPU tile's) and a WIDTHTRUNC in the shim's body-flit
+counter (now 6 bits, the LEN field's width).
+
+**FROZEN:** nothing frozen changed in F2 — `tile_pkg.sv`, `l1_mesi_ctrl.sv` and `dir_ctrl.sv` are
+byte-identical (`md5sum -c rtl/FROZEN.md5` → 3× OK). The 4×4 build uses a build-local copy of the
+package with `N = 4` (the package's `N` stays 2 for the committed 2×2 / FPGA build).
+
+---
+
+## Phase G — Final acceptance (2026-12-07)
+
+The final pass of the `rtl-build` branch. Nothing is pushed; the branch tip is the package.
+
+### G1 — the full regression in the working tree (31 suite-runs + the 20 mutation probes)
+
+```
+$ zsh /tmp/opencode/f52/regress_f2.sh
+l1_array (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+dir_array (4)                                  TESTS=4 PASS=4 FAIL=0 SKIP=0
+dir_evict (5)                                  TESTS=5 PASS=5 FAIL=0 SKIP=0
+intra_tile_mux (12)                            TESTS=12 PASS=12 FAIL=0 SKIP=0
+intra_tile_mux 4x4 (1)                         TESTS=1 PASS=1 FAIL=0 SKIP=0
+l1_tile_mux joint (4)                          TESTS=4 PASS=4 FAIL=0 SKIP=0
+mem_adapter (9)                                TESTS=9 PASS=9 FAIL=0 SKIP=0
+mem_tap (7)                                    TESTS=7 PASS=7 FAIL=0 SKIP=0
+l2_arb (4)                                     TESTS=4 PASS=4 FAIL=0 SKIP=0
+dfw_dup (1)                                    TESTS=1 PASS=1 FAIL=0 SKIP=0
+b10_putm (3)                                   TESTS=3 PASS=3 FAIL=0 SKIP=0
+owner_evict (2)                                TESTS=2 PASS=2 FAIL=0 SKIP=0
+upgrade_race (1)                               TESTS=1 PASS=1 FAIL=0 SKIP=0
+vc0_fifo (1)                                   TESTS=1 PASS=1 FAIL=0 SKIP=0
+nic (6)                                        TESTS=6 PASS=6 FAIL=0 SKIP=0
+router (8)                                     TESTS=8 PASS=8 FAIL=0 SKIP=0
+cpu_tile (4)                                   TESTS=4 PASS=4 FAIL=0 SKIP=0
+mesh_2x2 (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+mesh_4x4 (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+fml_l1_dir (6)                                 TESTS=6 PASS=6 FAIL=0 SKIP=0
+fpga_top (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+dma_4x4 (3)                                    TESTS=3 PASS=3 FAIL=0 SKIP=0
+stale_unblock (4)                              TESTS=4 PASS=4 FAIL=0 SKIP=0
+dma_write (5)                                  TESTS=5 PASS=5 FAIL=0 SKIP=0
+tb/directed bank (8)                           TESTS=8 PASS=8 FAIL=0 SKIP=0
+tb/directed joint_direct (7)                   TESTS=7 PASS=7 FAIL=0 SKIP=0
+tb/directed joint_mem (6)                      TESTS=6 PASS=6 FAIL=0 SKIP=0
+smoke test_clocked (1)                         TESTS=1 PASS=1 FAIL=0 SKIP=0
+smoke test_smoke (1)                           TESTS=1 PASS=1 FAIL=0 SKIP=0
+f1_forward (1 PASS + 2 expected FAIL)          TESTS=3 PASS=1 FAIL=2 SKIP=0
+f2_f8 (8)                                      TESTS=8 PASS=8 FAIL=0 SKIP=0
+mutations (20 probes)                          MUTATIONS: 20/20 expected
+...
+REGRESSION: PASS
+```
+
+`f1_forward`'s two FAILs are the **documented expected negative controls** (the skip-fault probe
+`NEG1: FWD_GETS present` and the dirty-bit probe `NEG2: dirty bit` must fail on the mutated RTL);
+every other suite is green. `directed_b10_putm` is untracked (another stream's work) — it is green
+here and absent from the committed tree (see G2).
+
+### G2 — the committed tree on its own (`git archive HEAD` into an empty directory)
+
+```
+$ rm -rf /tmp/opencode/f52/final_f2 && mkdir -p /tmp/opencode/f52/final_f2
+$ git archive HEAD | tar -x -C /tmp/opencode/f52/final_f2
+$ zsh /tmp/opencode/f52/regress_f2.sh /tmp/opencode/f52/final_f2
+l1_array (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+dir_array (4)                                  TESTS=4 PASS=4 FAIL=0 SKIP=0
+dir_evict (5)                                  TESTS=5 PASS=5 FAIL=0 SKIP=0
+intra_tile_mux (12)                            TESTS=12 PASS=12 FAIL=0 SKIP=0
+intra_tile_mux 4x4 (1)                         TESTS=1 PASS=1 FAIL=0 SKIP=0
+l1_tile_mux joint (4)                          TESTS=4 PASS=4 FAIL=0 SKIP=0
+mem_adapter (9)                                TESTS=9 PASS=9 FAIL=0 SKIP=0
+mem_tap (7)                                    TESTS=7 PASS=7 FAIL=0 SKIP=0
+l2_arb (4)                                     TESTS=4 PASS=4 FAIL=0 SKIP=0
+dfw_dup (1)                                    TESTS=1 PASS=1 FAIL=0 SKIP=0
+b10_putm (3)                                   (skipped: tb_rtl_evidence/directed_b10_putm is not in the committed tree)
+owner_evict (2)                                TESTS=2 PASS=2 FAIL=0 SKIP=0
+upgrade_race (1)                               TESTS=1 PASS=1 FAIL=0 SKIP=0
+vc0_fifo (1)                                   TESTS=1 PASS=1 FAIL=0 SKIP=0
+nic (6)                                        TESTS=6 PASS=6 FAIL=0 SKIP=0
+router (8)                                     TESTS=8 PASS=8 FAIL=0 SKIP=0
+cpu_tile (4)                                   TESTS=4 PASS=4 FAIL=0 SKIP=0
+mesh_2x2 (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+mesh_4x4 (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+fml_l1_dir (6)                                 TESTS=6 PASS=6 FAIL=0 SKIP=0
+fpga_top (5)                                   TESTS=5 PASS=5 FAIL=0 SKIP=0
+dma_4x4 (3)                                    TESTS=3 PASS=3 FAIL=0 SKIP=0
+stale_unblock (4)                              TESTS=4 PASS=4 FAIL=0 SKIP=0
+dma_write (5)                                  TESTS=5 PASS=5 FAIL=0 SKIP=0
+tb/directed bank (8)                           TESTS=8 PASS=8 FAIL=0 SKIP=0
+tb/directed joint_direct (7)                   TESTS=7 PASS=7 FAIL=0 SKIP=0
+tb/directed joint_mem (6)                      TESTS=6 PASS=6 FAIL=0 SKIP=0
+smoke test_clocked (1)                         TESTS=1 PASS=1 FAIL=0 SKIP=0
+smoke test_smoke (1)                           TESTS=1 PASS=1 FAIL=0 SKIP=0
+f1_forward (1 PASS + 2 expected FAIL)          TESTS=3 PASS=1 FAIL=2 SKIP=0
+f2_f8 (8)                                      TESTS=8 PASS=8 FAIL=0 SKIP=0
+mutations (20 probes)                          MUTATIONS: 20/20 expected
+...
+REGRESSION: PASS
+```
+
+The clean tree runs 30 of the 31 suite-runs; the missing one is `directed_b10_putm`, which is
+**not in the committed package** (it is another stream's untracked bench). Everything the package
+does contain is green there, including the new `mesh_4x4` 5/5.
+
+### G3 — the lint (five independent passes)
+
+```
+$ python3 lint/check_rules.py --verilator
+[PASS] ELAB_L2_ADP_V l2_mem_adapter   verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 52/52 coding-rule checks passed
+
+$ python3 lint/check_rules.py
+[PASS] ELAB_MUX home_decode+intra_tile_mux iverilog exit 0 (10 line(s))
+[PASS] ELAB_MUX_V home_decode+intra_tile_mux verilator exit 0 (-Wall + lint/verilator.vlt), 0 warnings/errors
+RULES: 25 canonical rules in coding_rules.json
+RESULT: PASS - 58/58 coding-rule checks passed
+
+$ python3 /tmp/opencode/f52/lint_new61.py .          (the step-6.1 modules: fpga_mem, fpga_top)
+RESULT: PASS - 50/50 coding-rule checks passed
+
+$ python3 /tmp/opencode/f52/lint_new62.py .          (the DMA engine)
+RESULT: PASS - 25/25 coding-rule checks passed
+
+$ python3 /tmp/opencode/f52/lint_f2.py .             (the F2 modules: dma_mesh_tile, cpu_tile, mesh_top)
+RESULT: PASS - 75/75 coding-rule checks passed
+```
+
+The four standalone scripts are the canonical 25 rules applied to the modules the canonical gate
+does not cover (the gate's module list is `l1_mesi_ctrl` + `dir_ctrl`); they live in
+`/tmp/opencode/f52/` by the house pattern of the earlier steps. The Verilator allow-list is
+unchanged: **UNUSEDSIGNAL / UNUSEDPARAM only**.
+
+### G4 — FROZEN
+
+```
+$ md5sum -c rtl/FROZEN.md5
+rtl/pkg/tile_pkg.sv: OK
+rtl/l1/l1_mesi_ctrl.sv: OK
+rtl/directory/dir_ctrl.sv: OK
+```
+
+`dir_ctrl.sv` was unfrozen **twice**, both times by an explicit supervisor authorisation, and the
+hash in `rtl/FROZEN.md5` was bumped in the same commit as the RTL:
+
+| Unfreeze | Commit | `dir_ctrl.sv` hash | What changed |
+|----------|--------|--------------------|--------------|
+| Phase D (the stale-UNBLOCK wart) | `3e60bae` | `8bd3aaec90e6c6d188c26970ad20e372` | drop-on-arrival for a stale UNBLOCK (`unblock_is_stale()`), no port-list change |
+| Phase F1 (the DMA service) | `05b083a` | `8a07fbdcdcc073920aec74455911a7fc` | the DMA service (`POP_DMA`, `dma_line`/`dma_line_d`, `dma_finish`, `MSG_DMA_ACK`, the bank-first write-back ordering) |
+
+The current hash is `8a07fbdcdcc073920aec74455911a7fc` (Phase F1). Phase F2 touched **no** frozen
+file.
+
+### G5 — the specification-package gate (S2a/S2b), in both trees
+
+```
+$ python3 scripts/verify_patch_set.py            (the working tree)
+RESULT: PASS - 137/137 checks passed
+
+$ cd /tmp/opencode/f52/final_f2 && python3 scripts/verify_patch_set.py   (the clean archive of HEAD)
+RESULT: PASS - 137/137 checks passed
+```
+
+This gate is the **specification-package** check (the white paper, the HLDs, the spec sheet, the
+diagrams, the work breakdown and the slice), **not** the RTL completion metric. It is green in both
+trees now — the white-paper stream's fixes are in the committed package.
+
+### G6 — the `-DSYNTHESIS` elaboration (every module)
+
+```
+$ zsh /tmp/opencode/f52/syn_final.sh
+[PASS] dir_ctrl: iverilog -DSYNTHESIS exit 0 (29 'sorry:' note(s), 0 other line(s))
+[PASS] l1_mesi_ctrl: iverilog -DSYNTHESIS exit 0 (14 'sorry:' note(s), 0 other line(s))
+[PASS] l2_bank: iverilog -DSYNTHESIS exit 0 (3 'sorry:' note(s), 0 other line(s))
+[PASS] l2_ctrl: iverilog -DSYNTHESIS exit 0 (3 'sorry:' note(s), 0 other line(s))
+[PASS] intra_tile_mux: iverilog -DSYNTHESIS exit 0 (10 'sorry:' note(s), 0 other line(s))
+[PASS] home_decode: iverilog -DSYNTHESIS exit 0 (0 'sorry:' note(s), 0 other line(s))
+[PASS] nic: iverilog -DSYNTHESIS exit 0 (8 'sorry:' note(s), 0 other line(s))
+[PASS] router: iverilog -DSYNTHESIS exit 0 (25 'sorry:' note(s), 0 other line(s))
+[PASS] cpu_tile: iverilog -DSYNTHESIS exit 0 (89 'sorry:' note(s), 0 other line(s))
+[PASS] mesh_top: iverilog -DSYNTHESIS exit 0 (356 'sorry:' note(s), 0 other line(s))
+[PASS] fpga_top: iverilog -DSYNTHESIS exit 0 (358 'sorry:' note(s), 0 other line(s))
+[PASS] dma_tile: iverilog -DSYNTHESIS exit 0 (21 'sorry:' note(s), 0 other line(s))
+SYNTHESIS: PASS (12/12 modules)
+
+$ iverilog -g2012 -DSYNTHESIS -Wall -I<the 4x4 package> -o mesh4x4.vvp \
+      tile_pkg.sv l1_mesi_ctrl.sv home_decode.sv intra_tile_mux.sv dir_ctrl.sv \
+      l2_bank.sv l2_ctrl.sv l2_mem_adapter.sv nic.sv router.sv cpu_tile.sv \
+      dma_tile.sv dma_mesh_tile.sv mesh_top.sv
+iverilog -DSYNTHESIS rc=0
+sorry notes: 1378
+```
+
+The 12 committed modules elaborate cleanly under `-DSYNTHESIS` (only Icarus's `sorry:` notes — no
+other line), and the 4×4 configuration (the new `dma_mesh_tile.sv` included) elaborates cleanly
+too. Every `$error` in the RTL sits inside an `ifndef SYNTHESIS` guard.
+
+### G7 — the independent verification (the TB agent's stream, untracked)
+
+The verification stream's own benches live in `tb_verification/` and are **not** part of this
+package (they are untracked, another stream's work, and were left untouched). Their last runs
+were green against this RTL:
+
+| Independent bench | Tests | Result | What it exercises |
+|-------------------|-------|--------|-------------------|
+| `tb_verification/f1_dma_write/` | 4 | `tests=4 failures=0 errors=0 skipped=0` | `dir_ctrl` + `dma_tile` directly (the F1 DMA service) |
+| `tb_verification/f2_mesh_4x4/` | 5 | `tests=5 failures=0 errors=0 skipped=0` | 16 real `router.sv` instances + `home_decode` wired into a 4×4 by the verification stream itself (it does not use `mesh_top`) |
+
+Both ran at 2026-12-06 23:28 local, against the working-tree F1/F2 RTL; the F2 bench does not
+depend on the new `mesh_top` / `dma_mesh_tile`, so it is an independent check of the topology and
+routing, not of the new integration. I did not re-run them (re-running would overwrite the other
+stream's artifacts).
 
 ---
 
@@ -10505,27 +10772,34 @@ The gate below is the **specification-package** gate (S2a/S2b), not the RTL comp
 | D (Stale-UNBLOCK) | ✅ Landed **and verified** | drop-on-arrival (`3e60bae`); `directed_stale_unblock` TESTS=4 PASS=4 FAIL=0; 29-suite regression green |
 | E (Vivado synthesis) | ⏸️ Blocked / deferred | no `vivado` on this host — college machine; no bitstream, no board bring-up |
 | F1 (DMA_WRITE coherence) | ✅ Done | `directed_dma_write` TESTS=5 PASS=5 FAIL=0 (red-first: TESTS=4 PASS=0 FAIL=4 against the pre-F1 RTL); `directed_dma_4x4` 3/3; the 30-suite regression green |
-| F2 (4x4 mesh) | ⏸️ Not started | WP §3.6 mapping re-read: 4×4 `TILE_ID = 4·X + Y`, home = `addr[14:11]` — no conflict |
-| G (Final acceptance) | ⏸️ Pending | requires F1, F2 and the college-machine E run |
+| F2 (4x4 mesh) | ✅ Done | `directed_mesh_4x4` TESTS=5 PASS=5 FAIL=0 (red-first: TESTS=5 PASS=0 FAIL=5 against the pre-F2 RTL); the coordinate rule of WP §3.6 (`TILE_ID = N·X + Y`) in `mesh_top`, the DMA tile as the 16th slot (`rtl/dma/dma_mesh_tile.sv`), the 31-suite regression green |
+| G (Final acceptance) | ✅ Done (RTL) | the full regression (31 suite-runs + the 20 mutation probes) green in the working tree **and** in a clean `git archive HEAD` (30 of 31 — `directed_b10_putm` is untracked); lint 52/52 + 58/58 + 50/50 + 25/25 + 75/75; FROZEN 3/3; the gate 137/137 in both trees; `-DSYNTHESIS` 12/12 modules + the 4×4 build — **Phase E (the FPGA image) stays deferred to the college machine** |
 
 ### Spec-package gate status (NOT the RTL completion metric)
 - **Working tree**: 137/137 ✅
 - **Clean `git archive HEAD`**: 137/137 ✅
-- **Lint**: 52/52 + 58/58 + 50/50 + 25/25 ✅
+- **Lint**: 52/52 + 58/58 + 50/50 + 25/25 + 75/75 ✅
 - **FROZEN**: 3/3 OK ✅
 - **Regression**: PASS ✅ (only `f1_forward`'s 2 documented expected FAILs)
-- **`-DSYNTHESIS`**: 12/12 modules clean ✅
+- **`-DSYNTHESIS`**: 12/12 modules clean ✅ (+ the 4×4 mesh build, `rc=0`)
 
 ### Honest Limits
 - No formal re-run (no `sby`/`yosys`/`boolector` on this host)
 - No Vivado synthesis/bitstream/board bring-up (Phase E, college machine)
-- 4x4 mesh not implemented (F2)
+- The 4×4 mesh is implemented and simulated (5/5), but it has **not** been placed, routed or run
+  on hardware — the FPGA build remains the 2×2 `fpga_top` (the DMA tile is 4×4-only, ruling B4)
+- The `college_formal/` copy of `dir_ctrl.sv` predates the Phase D fix: its hash is
+  `99e687bfbdc963c52fe36f14866f7409`, the committed one is `8a07fbdcdcc073920aec74455911a7fc` —
+  the formal package must be re-based before the college machine's formal re-run (Phase C keeps
+  the branch separate by the supervisor's ruling)
 - The frozen `dir_ctrl` stale-UNBLOCK wart is fixed by drop-on-arrival (it was documented as unfixable)
 - Formal harness pre-existing assumptions fire as Icarus ERROR lines
 - The regression driver's exit-code capture was fixed by reading the per-suite `TESTS=` lines; the earlier "REGRESSION: PASS" was a false positive (11 suites were failing)
+- The verification stream's independent benches (`tb_verification/`) are green but **not** part of
+  the committed package; the committed package's own 4×4 bench is `tb_rtl_evidence/directed_mesh_4x4/`
 
 ---
 
-**Holding for supervisor direction on next steps (Phase F1 implementation, Phase F2, or Phase E on college machine).**
+**Holding for supervisor release of final package sign-off.**
 
 Step 3.1 accepted by supervisor 2026-12-04.
