@@ -41,7 +41,7 @@ module fpga_mem import tile_pkg::*; #(
     // the window end, in bytes: MEM_LINES lines of 64 bytes
     localparam logic [ADDR_W-1:0] WINDOW_END = 64 * MEM_LINES;
 
-    logic [LINE_BITS-1:0] mem [0:MEM_LINES-1];   // the BRAM
+    (* ram_style = "block" *) logic [LINE_BITS-1:0] mem [0:MEM_LINES-1];   // the BRAM
     logic [MEM_LINES-1:0] written;                // one flag per line
     logic [IDX_W-1:0]     idx;
     logic [LINE_BITS-1:0] rdata_q;

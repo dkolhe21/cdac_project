@@ -54,7 +54,7 @@ module l2_bank import tile_pkg::*; (
     logic                 way_valid [L2_SETS][L2_WAYS];
     logic [TAG_W-1:0]     way_tag   [L2_SETS][L2_WAYS];
     logic                 way_dirty [L2_SETS][L2_WAYS];
-    logic [LINE_BITS-1:0] way_data  [L2_SETS][L2_WAYS];
+    (* ram_style = "block" *) logic [LINE_BITS-1:0] way_data  [L2_SETS][L2_WAYS];
     logic [PLRU_BITS-1:0] plru      [L2_SETS];
 
     logic busy;   // a response is outstanding
