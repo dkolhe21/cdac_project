@@ -46,6 +46,8 @@ synth_design -top $top -part $part -mode out_of_context -flatten_hierarchy rebui
 # Reports
 report_utilization -file syn/fpga/reports/utilization.rpt -hierarchical
 report_utilization -file syn/fpga/reports/utilization_summary.rpt
+report_utilization -hierarchical -file syn/fpga/reports/utilization_hier.rpt
+report_utilization -hierarchical -hierarchical_depth 3 -file syn/fpga/reports/utilization_hier_depth3.rpt
 report_timing_summary -file syn/fpga/reports/timing.rpt -delay_type max
 report_clock_utilization -file syn/fpga/reports/clock_utilization.rpt
 report_design_analysis -file syn/fpga/reports/design_analysis.rpt -complexity -congestion
