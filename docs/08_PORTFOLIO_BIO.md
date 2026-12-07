@@ -23,9 +23,9 @@ Designed and verified a parameterisable, scalable multicore architecture integra
 4. **Rigorous Verification Integration**:
    - Bound a 42-property SystemVerilog Assertion (SVA) suite non-invasively to RTL instances for formal safety analysis (SymbiYosys BMC, $K=64$).
    - Built a transaction-level shadow reference model in Python (`pyuvm`/`cocotb`) validating end-to-end data value integrity against the hardware test harness across a 238-term coverage cross.
-5. **Hardware Implementation & FPGA Timing Closure**:
+5. **Hardware Implementation & FPGA Target**:
    - Targeted ZedBoard XC7Z020 FPGA at 100 MHz clock frequency.
-   - Budgeted BRAM and LUT footprints to fit comfortably within 35% utilization, closing static timing with positive slack ($WNS \ge 0$).
+   - Constraints are in place (`syn/fpga/*.xdc`). Synthesis, utilization and static timing have **not** been run yet, so no resource or WNS figure is claimed.
 6. **Aerospace & Industrial Documentation Rigor (~80% ASD-STE100 Compliance)**:
    - Authored an exhaustive 12-document architecture and verification suite strictly conforming to ~80% ASD-STE100 (Simplified Technical English) format.
    - Eliminates ambiguity in hardware requirements, formal lemma statements, problem log field chains, and executive project deliverables through active voice and standardized vocabulary.

@@ -1,5 +1,9 @@
 # Project: Clean-Room Multi-Core Cache Hierarchy RTL Verification (Rulings B7 & B8)
 
+> **Historical snapshot.** This document records the clean-room verification stage. Paths in it
+> (`rtl_frozen/`, `tb_acceptance/`, `/home/durgesh/...`) no longer describe the live tree; see
+> `docs/00_ARCHITECTURE.md` and `docs/PROJECT_REPO_LOCATION.md` for the current layout.
+
 ## Architecture
 - **Target DUT**: Multi-core cache hierarchy slice 16.1 (`rtl_frozen/pkg/tile_pkg.sv`, `rtl_frozen/l1/l1_mesi_ctrl.sv`, `rtl_frozen/directory/dir_ctrl.sv`).
 - **Clean-Room Boundary**: Isolated workspace at `/home/durgesh/teamwork_projects/clean_room_verification`.

@@ -15,5 +15,5 @@
 - Build and simulation logs with machine-specific telemetry must remain out of release branches.
 
 ## Licensing
-- Project codebase and custom verification environment licensed under Apache-2.0 / MIT as declared in project manifest.
+- Project codebase and custom verification environment licensed under Apache-2.0. The license text is in `LICENSE` at the repository root.
 
