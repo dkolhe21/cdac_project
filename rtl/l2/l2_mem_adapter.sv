@@ -180,7 +180,10 @@ module l2_mem_adapter import tile_pkg::*; (
     assign tap_req_wdata = fill_data;
 
     assign mem_rd    = (state == S_MEM_RD);
-    assign mem_wr    = !wb_empty && !wb_busy;
+    // mem_wr must be gated while the fill read is active: mem_addr is the fill
+    // address in that cycle, so an overlapping writeback would be driven to
+    // the fill's address with the victim's data.
+    assign mem_wr    = !wb_empty && !wb_busy && !(state == S_MEM_RD);
     assign mem_addr  = mem_rd ? cur_addr : wb_addr[wb_rd];
     assign mem_wdata = wb_data[wb_rd];
 
@@ -244,7 +247,10 @@ module l2_mem_adapter import tile_pkg::*; (
             end
             if (wb_pop) wb_rd <= wb_rd + 1'b1;
             wb_cnt <= wb_cnt + (wb_do ? 3'd1 : 3'd0) - (wb_pop ? 3'd1 : 3'd0);
-            wb_busy <= !wb_empty && !wb_busy;
+            // the same gate as mem_wr: wb_busy must not be set in a cycle where
+            // the writeback cannot be issued, or the entry would be popped
+            // unwritten on the next cycle.
+            wb_busy <= !wb_empty && !wb_busy && !(state == S_MEM_RD);
 
             // transaction engine
             case (state)

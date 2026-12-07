@@ -42,7 +42,8 @@ module tb_mem_adapter import tile_pkg::*; (
     output logic                    rem_req_valid,
     output logic [ADDR_W-1:0]       rem_req_addr,
     output logic                    rem_req_we,
-    output logic                    rem_req_ready
+    output logic                    rem_req_ready,
+    output logic                    rem_resp_valid_obs
 );
     logic                    adp_rem_ready;
     logic                    adp_rem_resp_valid;
@@ -53,6 +54,7 @@ module tb_mem_adapter import tile_pkg::*; (
     logic [LINE_BITS-1:0]    tap_rdata;
 
     assign tap_req_ready = adp_tap_ready;
+    assign rem_resp_valid_obs = adp_rem_resp_valid;
 
     // One write driver for the tap: TB preload wins, otherwise the adapter WB.
     wire                    tap_wr    = tb_mem_wr | mem_wr;
