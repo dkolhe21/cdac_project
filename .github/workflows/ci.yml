@@ -1,0 +1,42 @@
+name: package-gates
+
+# The two Python gates and the canonical lint. They need no hardware and no
+# cocotb, so they run in a few minutes and catch exactly the drift class this
+# round found (a snapshot one commit ahead of the repo).
+#
+# The cocotb suite is deliberately NOT run here: it needs the pinned
+# cocotb 2.1.0 + iverilog setup and takes 20+ minutes.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the RTL tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator iverilog
+
+      - name: Package gate (the specification package)
+        run: python3 scripts/verify_patch_set.py --dir white_papers/final
+
+      - name: Docs gate (the ten-file suite)
+        run: >
+          python3 scripts/check_docs.py --docs docs
+          --wp white_papers/final/FINAL_whitepaper_v3.0.md
+          --build-order docs/BUILD_ORDER.csv
+
+      - name: Lint (the verilator rule set)
+        run: python3 lint/check_rules.py --verilator
+
+      - name: Lint (the full canonical 25-rule set)
+        run: python3 lint/check_rules.py
