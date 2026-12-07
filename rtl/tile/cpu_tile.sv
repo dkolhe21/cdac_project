@@ -341,7 +341,12 @@ module cpu_tile import tile_pkg::*; #(
     logic [NUM_VCS-1:0][7:0]  dir_rx_vc_occ;
     logic                     dir_rx_oflow;
 
-    dir_ctrl #(.DMA_EN(1'b0)) u_dir (
+    // The directory's DMA service (WP §3.11: "the directories of the other
+    // tiles track its copies exactly as they track an ordinary cache"). The
+    // DMA tile is a 4x4-only extension (ruling B4), so the service is enabled
+    // in the 4x4 configuration and stays off in the committed 2x2 build -
+    // which is also what dir_ctrl's A_B4_NO_DMA_2X2 assertion checks.
+    dir_ctrl #(.DMA_EN(N == 4)) u_dir (
         .clk                (clk),
         .rst_n              (rst_n),
         .tile_id            (TILE_ID),

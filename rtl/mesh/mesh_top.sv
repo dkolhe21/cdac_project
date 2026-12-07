@@ -1,4 +1,5 @@
-// mesh_top.sv — the 2x2 mesh of cpu_tiles (step 5.1).
+// mesh_top.sv — the N x N mesh of cpu_tiles (step 5.1; generalised in Phase
+// F2 to every N the package allows: 2x2 on the FPGA, 4x4 in simulation).
 //
 // SPEC (white_papers/final/FINAL_whitepaper_v3.0.md §3.5 and §3.6, normative):
 //   "Topology. 2D mesh. One 5-port router module is instantiated at every
@@ -13,8 +14,13 @@
 //    the Y axis runs south->north (Y=0 is the south edge). Corner-tile active
 //    ports follow: T0:N,E, T1:S,E, T2:N,W, T3:S,W (LOCAL on every tile). These
 //    assignments are normative and match the approved LLD."
+//   "Mesh position: tile T at (X, Y) sits at mesh row Y, column X; X = 0 is
+//    the west edge, Y = 0 is the south edge; TILE_ID = N·X + Y. The static
+//    TILE_ID input (§5) is tied off to this value at the mesh top level."
 //
-// THE MESH (the four links, and the four tie-offs):
+// THE MESH. The tile T sits at (X = T/N, Y = T%N): X grows west->east, Y
+// grows south->north, and the N port is +Y, the S port is -Y, the E port is
+// +X and the W port is -X. The 2x2 mesh of §3.6 is
 //
 //        N          S          N          S
 //        |          |          |          |
@@ -28,6 +34,21 @@
 //   T2 = (X=1,Y=0)  active N,W   tied off S,E
 //   T3 = (X=1,Y=1)  active S,W   tied off N,E
 //
+// and the 4x4 mesh of §3.6 ("T0-T15 in the same {X, Y} order") is
+//
+//        T3 --- T7 --- T11 --- T15      Y=3 (north)
+//         |     |     |      |
+//        T2 --- T6 --- T10 --- T14      Y=2
+//         |     |     |      |
+//        T1 --- T5 --- T9  --- T13      Y=1
+//         |     |     |      |
+//        T0 --- T4 --- T8  --- T12      Y=0 (south)
+//
+// so the corners are T0:N,E, T3:S,E, T12:N,W, T15:S,W and the edges are
+// T1,T2 off W, T4,T8 off S, T7,T11 off N, T13,T14 off E. The peer table is
+// computed from the coordinates, so the 2x2 table above is reproduced
+// exactly.
+//
 // THE TIE-OFF: a port with no neighbour carries no flit and accepts no flit:
 // its in_valid is 0 and its out_ready is 0. The router therefore can never
 // put a flit on it, and its per-VC output credit stays at 4 - which is the
@@ -38,17 +59,23 @@
 // returns exactly when the downstream FIFO advances (§3.5).
 //
 // THE MEMORY TAP STAYS OUT: rtl/mem_tap/mem_tap.sv:5 is simulation-only, so
-// the mesh exposes the four LLD memory channels and the parent (the directed
-// bench, the FPGA build) connects the backing stores.
+// the mesh exposes the per-tile LLD memory channels and the parent (the
+// directed bench, the FPGA build) connects the backing stores.
 //
-// THE 2x2 MESH ONLY: the tie-off table above is the 2x2 corner table of §3.6.
-// The 4x4 configuration is a different mesh (and the DMA tile is a structural
-// VARIANT of a cpu_tile, §3.1/§3.11), so this module refuses to run at any
-// other N (assertion A_MESH_2X2).
+// THE DMA TILE. WP §3.11: the DMA tile is a structural VARIANT of a cpu_tile
+// and it occupies one mesh slot ("the DMA tile is the 16th tile of a 4x4
+// mesh"; 15 CPU tiles + 1 DMA tile). With DMA_EN = 1 the LAST slot is the
+// DMA tile (rtl/dma/dma_mesh_tile.sv) and the other slots are cpu_tiles; the
+// DMA slot's home code is then reserved/unmapped (WP §3.6). The DMA is a
+// 4x4-only extension (ruling B4), so the default is 1 only for N = 4.
 `ifndef MESH_TOP_SV
 `define MESH_TOP_SV
 
-module mesh_top import tile_pkg::*; (
+module mesh_top import tile_pkg::*; #(
+    // the DMA tile occupies the last mesh slot (WP §3.11). It is a 4x4-only
+    // extension (ruling B4), so it is off in the committed 2x2 FPGA build.
+    parameter bit DMA_EN = (N == 4)
+) (
     input  logic                         clk,
     input  logic                         rst_n,
 
@@ -94,14 +121,22 @@ module mesh_top import tile_pkg::*; (
     localparam int MP_N = 0, MP_S = 1, MP_E = 2, MP_W = 3;
 
     // ── the neighbour of a tile on a mesh port (-1 = the port is tied off) ──
+    // TILE_ID = N·X + Y (§3.6): X = T/N (west->east), Y = T%N (south->north).
+    // The N port is +Y, the S port is -Y, the E port is +X, the W port is -X.
+    // The formula reproduces the 2x2 corner table of §3.6 exactly (T0:N,E,
+    // T1:S,E, T2:N,W, T3:S,W) and extends it to every N.
     function automatic int peer_of(input int t, input int p);
-        case (t)
-            0: case (p) MP_N: peer_of = 1; MP_E: peer_of = 2; default: peer_of = -1; endcase
-            1: case (p) MP_S: peer_of = 0; MP_E: peer_of = 3; default: peer_of = -1; endcase
-            2: case (p) MP_N: peer_of = 3; MP_W: peer_of = 0; default: peer_of = -1; endcase
-            3: case (p) MP_S: peer_of = 2; MP_W: peer_of = 1; default: peer_of = -1; endcase
-            default: peer_of = -1;
-        endcase
+        int x, y;
+        begin
+            x = t / N;
+            y = t % N;
+            case (p)
+                MP_N: peer_of = (y + 1 < N) ? (N * x + y + 1) : -1;
+                MP_S: peer_of = (y > 0)     ? (N * x + y - 1) : -1;
+                MP_E: peer_of = (x + 1 < N) ? (N * (x + 1) + y) : -1;
+                default: peer_of = (x > 0) ? (N * (x - 1) + y) : -1;
+            endcase
+        end
     endfunction
 
     // the port of the NEIGHBOUR that faces this one
@@ -179,50 +214,100 @@ module mesh_top import tile_pkg::*; (
         end
     end
 
-    // ── the four tiles ─────────────────────────────────────────────────────
+    // ── the tiles ───────────────────────────────────────────────────────────
+    // The LAST slot is the DMA tile when DMA_EN is set (WP §3.11: the DMA tile
+    // is the 16th tile of a 4x4 mesh, 15 CPU tiles + 1 DMA tile); every other
+    // slot is a cpu_tile.
     for (genvar t = 0; t < TILE_COUNT; t++) begin : g_tile
-        localparam int TID_I = t;      // the static tile id (TILE_ID = 2*X + Y)
+        localparam int TID_I = t;      // the static tile id (TILE_ID = N·X + Y)
 
-        cpu_tile #(.TILE_ID(TID_I[TILE_ID_W-1:0])) u_cpu_tile (
-            .clk                (clk),
-            .rst_n              (rst_n),
-            .core_req_valid     (core_req_valid[t]),
-            .core_req_is_write  (core_req_is_write[t]),
-            .core_req_addr      (core_req_addr[t]),
-            .core_req_wdata     (core_req_wdata[t]),
-            .core_evict_valid   (core_evict_valid[t]),
-            .core_rsp_valid     (core_rsp_valid[t]),
-            .core_rsp_rdata     (core_rsp_rdata[t]),
-            .mesh_in_valid      (t_in_valid[t]),
-            .mesh_in_ready      (t_in_ready[t]),
-            .mesh_in_vc         (t_in_vc[t]),
-            .mesh_in_flit       (t_in_flit[t]),
-            .mesh_in_credit_ret (t_in_cr[t]),
-            .mesh_out_valid     (t_out_valid[t]),
-            .mesh_out_ready     (t_out_ready[t]),
-            .mesh_out_flit      (t_out_flit[t]),
-            .mesh_out_vc        (t_out_vc[t]),
-            .mem_rd             (mem_rd[t]),
-            .mem_wr             (mem_wr[t]),
-            .mem_addr           (mem_addr[t]),
-            .mem_wdata          (mem_wdata[t]),
-            .mem_rdata          (mem_rdata[t]),
-            .mem_ready          (mem_ready[t]),
-            .ovf_l1             (ovf_l1[t]),
-            .ovf_dir            (ovf_dir[t]),
-            .ovf_nic            (ovf_nic[t]),
-            .len_mismatch       (len_mismatch[t]),
-            .rx_oflow           (rx_oflow[t]),
-            .nic_len_mismatch   (nic_len_mismatch[t]),
-            .nic_vc_mismatch    (nic_vc_mismatch[t]),
-            .nic_credit         (nic_credit[t]),
-            .router_credit      (router_credit[t]),
-            .mesi_state         (mesi_state[t]),
-            .dir_state          (dir_state[t]),
-            .dir_owner          (dir_owner[t]),
-            .dir_sharers        (dir_sharers[t]),
-            .dir_valid          (dir_valid[t])
-        );
+        if (DMA_EN && (t == TILE_COUNT - 1)) begin : g_dma
+            // the DMA tile: the LAST slot (WP §3.11). Its tile-local master
+            // port is the DMA's REGISTER port (the DMA has no core) and it has
+            // no memory channel and no directory (WP §3.11) - those outputs
+            // are tied off inside the tile.
+            dma_mesh_tile #(.TILE_ID(TID_I[TILE_ID_W-1:0])) u_dma_tile (
+                .clk                (clk),
+                .rst_n              (rst_n),
+                .core_req_valid     (core_req_valid[t]),
+                .core_req_is_write  (core_req_is_write[t]),
+                .core_req_addr      (core_req_addr[t]),
+                .core_req_wdata     (core_req_wdata[t]),
+                .core_evict_valid   (core_evict_valid[t]),
+                .core_rsp_valid     (core_rsp_valid[t]),
+                .core_rsp_rdata     (core_rsp_rdata[t]),
+                .mesh_in_valid      (t_in_valid[t]),
+                .mesh_in_ready      (t_in_ready[t]),
+                .mesh_in_vc         (t_in_vc[t]),
+                .mesh_in_flit       (t_in_flit[t]),
+                .mesh_in_credit_ret (t_in_cr[t]),
+                .mesh_out_valid     (t_out_valid[t]),
+                .mesh_out_ready     (t_out_ready[t]),
+                .mesh_out_flit      (t_out_flit[t]),
+                .mesh_out_vc        (t_out_vc[t]),
+                .mem_rd             (mem_rd[t]),
+                .mem_wr             (mem_wr[t]),
+                .mem_addr           (mem_addr[t]),
+                .mem_wdata          (mem_wdata[t]),
+                .mem_rdata          (mem_rdata[t]),
+                .mem_ready          (mem_ready[t]),
+                .ovf_l1             (ovf_l1[t]),
+                .ovf_dir            (ovf_dir[t]),
+                .ovf_nic            (ovf_nic[t]),
+                .len_mismatch       (len_mismatch[t]),
+                .rx_oflow           (rx_oflow[t]),
+                .nic_len_mismatch   (nic_len_mismatch[t]),
+                .nic_vc_mismatch    (nic_vc_mismatch[t]),
+                .nic_credit         (nic_credit[t]),
+                .router_credit      (router_credit[t]),
+                .mesi_state         (mesi_state[t]),
+                .dir_state          (dir_state[t]),
+                .dir_owner          (dir_owner[t]),
+                .dir_sharers        (dir_sharers[t]),
+                .dir_valid          (dir_valid[t])
+            );
+        end else begin : g_cpu
+            cpu_tile #(.TILE_ID(TID_I[TILE_ID_W-1:0])) u_cpu_tile (
+                .clk                (clk),
+                .rst_n              (rst_n),
+                .core_req_valid     (core_req_valid[t]),
+                .core_req_is_write  (core_req_is_write[t]),
+                .core_req_addr      (core_req_addr[t]),
+                .core_req_wdata     (core_req_wdata[t]),
+                .core_evict_valid   (core_evict_valid[t]),
+                .core_rsp_valid     (core_rsp_valid[t]),
+                .core_rsp_rdata     (core_rsp_rdata[t]),
+                .mesh_in_valid      (t_in_valid[t]),
+                .mesh_in_ready      (t_in_ready[t]),
+                .mesh_in_vc         (t_in_vc[t]),
+                .mesh_in_flit       (t_in_flit[t]),
+                .mesh_in_credit_ret (t_in_cr[t]),
+                .mesh_out_valid     (t_out_valid[t]),
+                .mesh_out_ready     (t_out_ready[t]),
+                .mesh_out_flit      (t_out_flit[t]),
+                .mesh_out_vc        (t_out_vc[t]),
+                .mem_rd             (mem_rd[t]),
+                .mem_wr             (mem_wr[t]),
+                .mem_addr           (mem_addr[t]),
+                .mem_wdata          (mem_wdata[t]),
+                .mem_rdata          (mem_rdata[t]),
+                .mem_ready          (mem_ready[t]),
+                .ovf_l1             (ovf_l1[t]),
+                .ovf_dir            (ovf_dir[t]),
+                .ovf_nic            (ovf_nic[t]),
+                .len_mismatch       (len_mismatch[t]),
+                .rx_oflow           (rx_oflow[t]),
+                .nic_len_mismatch   (nic_len_mismatch[t]),
+                .nic_vc_mismatch    (nic_vc_mismatch[t]),
+                .nic_credit         (nic_credit[t]),
+                .router_credit      (router_credit[t]),
+                .mesi_state         (mesi_state[t]),
+                .dir_state          (dir_state[t]),
+                .dir_owner          (dir_owner[t]),
+                .dir_sharers        (dir_sharers[t]),
+                .dir_valid          (dir_valid[t])
+            );
+        end
     end
 
     for (genvar t = 0; t < TILE_COUNT; t++) begin : g_cr
@@ -230,19 +315,20 @@ module mesh_top import tile_pkg::*; (
     end
 
 `ifndef SYNTHESIS
-    // ── Assertion A_MESH_2X2 ────────────────────────────────────────────────
-    // This module IS the 2x2 mesh: the corner table of §3.6 above is the 2x2
-    // table. At any other N the peer table is wrong, so the mesh refuses to
-    // run and says so.
-    // Assertion ID: A_MESH_2X2
+    // ── Assertion A_MESH_N ──────────────────────────────────────────────────
+    // The peer table is computed from the coordinates, so the mesh is correct
+    // for every N the package allows: 2x2 on the FPGA and 4x4 in simulation
+    // (WP §3.6, §6.1). At any other N the home-tile field does not fit the
+    // package's encoding, so the mesh refuses to run and says so.
+    // Assertion ID: A_MESH_N
     logic mesh_assert_fired;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             mesh_assert_fired <= 1'b0;
         end else begin
-            if (N != 2 && !mesh_assert_fired) begin
+            if ((N != 2 && N != 4) && !mesh_assert_fired) begin
                 mesh_assert_fired <= 1'b1;
-                $error("[A_MESH_2X2] mesh_top is the 2x2 mesh (WP §3.6) but N=%0d — the corner tie-off table is wrong",
+                $error("[A_MESH_N] mesh_top is the 2x2 or the 4x4 mesh (WP §3.6) but N=%0d — the tile-id encoding is wrong",
                        N);
             end
         end

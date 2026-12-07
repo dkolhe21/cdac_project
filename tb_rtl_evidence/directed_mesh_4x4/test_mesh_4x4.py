@@ -15,16 +15,18 @@ Five directed tests against rtl/mesh/mesh_top.sv (WP §3.6, §3.11):
      apart (3 west + 3 south): the DMA's request crosses six links and the
      reply crosses six links. The hop set is named exactly.
   4. T4_cross_mesh_coherence: four NON-ADJACENT tiles (T0, T5, T10, T15) take
-     part in one line's coherence: two sharers are invalidated for the DMA's
-     read, the DMA's copy is tracked by its sharer bit (WP §3.11) and a writer
-     on the far corner takes the line Modified.
+     part in one line's coherence: the DMA's read is a GETS (WP §3.11), so the
+     two sharers keep their copies and the DMA's copy joins them (tracked by
+     the DMA's sharer bit); the writer on the far corner then invalidates
+     EVERY sharer over the mesh - including the DMA tile six hops away - and
+     takes the line Modified.
   5. T5_dma_write: a DMA_WRITE over the 4x4: the DMA's inline data reaches the
      home tile's bank and a CPU read on another tile returns it.
 
 THE PATH PROOF: the router's credit-return pulse (`in_credit_ret`) fires on
 the cycle after it CAPTURES a flit from an input port. The mesh exposes it per
 (tile, port, VC), so the test can name every hop of the route and check that
-exactly the expected hops happened.
+exactly the expected hops happened. A hop is therefore named by its RECEIVER.
 
 Sampling convention: the registered outputs are sampled after the rising edge
 (the core response, the credit-return pulses) with a 1 ps settle.
@@ -132,6 +134,7 @@ class Mesh:
         self.dut = dut
         self.captures = set()      # the (tile, port, vc) credit-return pulses
         self.dma_sharer = False    # the DMA's sharer bit was set at some point
+        self.dma_owner = False     # a directory named the DMA tile as the owner
 
     # ---- driving ----
     def drive(self, req_valid=0, req_write=0, req_addr=None, req_wdata=None,
@@ -222,6 +225,11 @@ async def monitor(dut, m):
                         m.captures.add((tile, port, vc))
         if int(dut.dir_sharers.value) & DMA_SHARER_BITS:
             m.dma_sharer = True
+        # the DMA's TILE_ID: some directory named it as the OWNER of a line
+        owners = int(dut.dir_owner.value)
+        for tile in range(TILE_COUNT):
+            if get(owners, tile * 4, 4) == DMA_TILE:
+                m.dma_owner = True
 
 
 async def idle(dut, cycles):
@@ -397,12 +405,16 @@ async def test_T2_corner_tieoffs(dut):
             f"tile {src} read {got:#x} (want {pat:#x})"
         await idle(dut, 80)
 
-    # the corners' active links carried the traffic (the far end captured it)
+    # the corners' active links carried the traffic. The credit-return pulse
+    # is registered on the tile that CAPTURED the flit, so a link shows up at
+    # one of its two ends: at the peer (the flit left the corner) or at the
+    # corner itself (the flit came back).
+    seen = {(t, p) for (t, p, _) in m.captures}
     for corner, port in ((0, M_E), (0, M_N), (3, M_E), (3, M_S),
                          (12, M_W), (12, M_N)):
         peer = peer_of(corner, port)
         facing = {M_N: M_S, M_S: M_N, M_E: M_W, M_W: M_E}[port]
-        assert (peer, facing) in {(t, p) for (t, p, _) in m.captures}, \
+        assert (peer, facing) in seen or (corner, port) in seen, \
             (f"the link between tile {corner} (port {port}) and tile {peer} "
              f"carried no flit: the corner's active port is not connected")
 
@@ -425,18 +437,27 @@ async def test_T3_six_hops(dut):
     await dma_transfer(dut, m, src, dst)
     await idle(dut, 200)
 
-    # the request: 3 west (15 -> 14 -> 13 -> 12) then 3 south (12 -> 8 -> 4 -> 0)
-    want_req = {(14, M_E), (13, M_E), (12, M_E), (8, M_N), (4, M_N), (0, M_N)}
-    # the reply: the mirrored route (3 south then 3 east)
-    want_rsp = {(4, M_S), (8, M_S), (12, M_S), (13, M_W), (14, M_W), (15, M_W)}
+    # the request: the XY route takes the X move FIRST (3 west along Y=3) and
+    # then the Y move (3 south along X=0): 15 -> 11 -> 7 -> 3 -> 2 -> 1 -> 0.
+    # A hop is named by its RECEIVER (the credit-return pulse is registered on
+    # the tile that captured the flit).
+    want_req = {(11, M_E), (7, M_E), (3, M_E), (2, M_N), (1, M_N), (0, M_N)}
+    # the reply: the mirrored XY route (3 east along Y=0, then 3 north along
+    # X=3): 0 -> 4 -> 8 -> 12 -> 13 -> 14 -> 15
+    want_data = {(4, M_W), (8, M_W), (12, M_W),
+                 (13, M_S), (14, M_S), (15, M_S)}
     assert m.hops(VC_REQ) == want_req, \
         f"the request took {sorted(m.hops(VC_REQ))} (want {sorted(want_req)})"
-    assert m.hops(VC_RESP) == want_rsp, \
-        f"the reply took {sorted(m.hops(VC_RESP))} (want {sorted(want_rsp)})"
+    # the response VC carries the DATA and the DMA_ACK (home -> DMA) AND the
+    # DMA's UNBLOCK (DMA -> home, the same route as the request)
+    assert m.hops(VC_RESP) == want_req | want_data, \
+        (f"the reply took {sorted(m.hops(VC_RESP))} "
+         f"(want {sorted(want_req | want_data)})")
 
-    # the DMA's TILE_ID is 15: the home directory names it as the owner
-    assert m.dir_owner(0) == DMA_TILE, \
-        (f"the home directory names owner {m.dir_owner(0)} (want {DMA_TILE}): "
+    # the DMA's TILE_ID is 15: a directory named it as the owner of the line
+    # it read (a GETS of a line with no other holder makes the DMA the owner)
+    assert m.dma_owner, \
+        (f"no directory named the DMA tile ({DMA_TILE}) as the owner: "
          f"the DMA tile's TILE_ID is wrong")
 
     check_tieoffs(m)
@@ -465,27 +486,32 @@ async def test_T4_cross_mesh_coherence(dut):
     assert m.mesi(5) == L1_S and m.mesi(10) == L1_S, \
         (f"the two readers are in states {m.mesi(5)}/{m.mesi(10)} (want S/S)")
 
-    # the DMA (tile 15) reads it: the directory invalidates both sharers and
-    # the DMA's copy is tracked by its sharer bit (WP §3.11)
+    # the DMA (tile 15) reads it: a DMA read is a GETS (WP §3.11), so the two
+    # sharers keep their copies and the DMA's clean copy JOINS them - the
+    # directory tracks the DMA's copy by its sharer bit
     dst = line(0, 2)
     await dma_transfer(dut, m, addr, dst)
     await idle(dut, 200)
-    assert m.mesi(5) == L1_I and m.mesi(10) == L1_I, \
-        (f"the sharers were not invalidated: {m.mesi(5)}/{m.mesi(10)} (want I/I)")
+    assert m.mesi(5) == L1_S and m.mesi(10) == L1_S, \
+        (f"a GETS invalidated the sharers: {m.mesi(5)}/{m.mesi(10)} (want S/S)")
     assert m.dma_sharer, \
         "the DMA's copy was never tracked by the directory's sharer bit"
 
-    # tile 0 writes it: the directory invalidates the DMA's copy and tile 0
-    # takes the line Modified
+    # tile 0 writes it: the directory invalidates EVERY sharer over the mesh
+    # (T5, T10 and the DMA tile at T15 - the DMA's L1-lite answers with an
+    # INVACK that travels the six hops back) and tile 0 takes the line Modified
     await issue(dut, m, 0, addr, is_write=True, wdata=pattern(51))
     await wait_rsp(dut, 0)
     await idle(dut, 200)
+    assert m.mesi(5) == L1_I and m.mesi(10) == L1_I, \
+        (f"the sharers were not invalidated: {m.mesi(5)}/{m.mesi(10)} (want I/I)")
     assert m.mesi(0) == L1_M, \
         f"the writer holds the line in state {m.mesi(0)} (want M)"
     assert m.dir_owner(0) == 0, \
         f"the home directory names owner {m.dir_owner(0)} (want 0)"
-    assert m.dir_sharers(0) == 0, \
-        f"the home directory still tracks the sharers {m.dir_sharers(0):#x}"
+    # the owner is the only sharer left
+    assert m.dir_sharers(0) == (1 << 0), \
+        f"the home directory tracks the sharers {m.dir_sharers(0):#x} (want 0x1)"
 
     check_tieoffs(m)
     check_quiet(m)
@@ -505,6 +531,15 @@ async def test_T5_dma_write(dut):
 
     await dma_transfer(dut, m, src, dst)
     await idle(dut, 200)
+
+    # the written line is back to DIR_I (the DMA keeps no copy of a line it
+    # wrote) while the DMA's copy of the line it READ is still tracked by its
+    # sharer bit (WP §3.11)
+    assert m.dir_state(0) == DIR_I, \
+        (f"the written line is in directory state {m.dir_state(0)} "
+         f"(want DIR_I)")
+    assert m.dma_sharer, \
+        "the DMA's copy of the line it read was not tracked by a sharer bit"
 
     count = await dma_read(dut, m, DMA_CH0_COUNT)
     assert count == 1, f"the DMA counted {count} transfers (want 1)"

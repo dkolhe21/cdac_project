@@ -33,6 +33,8 @@ VERILOG_SOURCES = \
     ../../rtl/nic/nic.sv \
     ../../rtl/router/router.sv \
     ../../rtl/tile/cpu_tile.sv \
+    ../../rtl/dma/dma_tile.sv \
+    ../../rtl/dma/dma_mesh_tile.sv \
     $(MESH_TOP) \
     tb_mesh_4x4.sv
 
