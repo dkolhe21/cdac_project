@@ -22,9 +22,25 @@ jobs:
           python-version: "3.11"
 
       - name: Install the RTL tools
+        # Verilator is PINNED to 5.054 - the version the lint allow-list is
+        # calibrated to. Ubuntu 24.04 ships 5.020, whose MULTIDRIVEN heuristic
+        # flags task assignments inside always_comb in the frozen modules
+        # (a false positive that 5.054 does not emit; the allow-list is
+        # UNUSEDSIGNAL/UNUSEDPARAM only and the frozen RTL cannot change).
+        # The conda-forge build is the exact tool, extracted without a
+        # package manager so no third-party action is needed.
         run: |
-          sudo apt-get update
-          sudo apt-get install -y verilator iverilog
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog unzip zstd
+          mkdir -p "$RUNNER_TEMP/verilator"
+          curl -sL -o /tmp/verilator.conda \
+            https://conda.anaconda.org/conda-forge/linux-64/verilator-5.054-py311pl5321h11e3653_0.conda
+          cd "$RUNNER_TEMP/verilator"
+          unzip -q /tmp/verilator.conda 'pkg-*'
+          zstd -d pkg-*.tar.zst -o pkg.tar
+          tar -xf pkg.tar
+          echo "$RUNNER_TEMP/verilator/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/verilator/bin/verilator" --version
 
       - name: Package gate (the specification package)
         run: python3 scripts/verify_patch_set.py --dir white_papers/final
