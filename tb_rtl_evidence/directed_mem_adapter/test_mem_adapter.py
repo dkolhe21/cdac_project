@@ -63,6 +63,16 @@ async def monitor(dut, events):
                            int(dut.tap_req_wdata.value)))
 
 
+async def collision_monitor(dut, collisions):
+    """A1: mem_rd and mem_wr must never be high in the same cycle - the
+    channel mux would drive the fill's address with the writeback's data."""
+    while True:
+        await FallingEdge(dut.clk)
+        if int(dut.mem_rd.value) and int(dut.mem_wr.value):
+            collisions.append((int(dut.mem_addr.value),
+                               int(dut.mem_wdata.value)))
+
+
 async def dir_read(dut, addr):
     await FallingEdge(dut.clk)
     dut.dir_req_valid.value = 1
@@ -386,3 +396,69 @@ async def test_i_two_requests_different_sets_victim(dut):
         assert True
     else:
         raise AssertionError(f"E2 FAIL: victim writes went to C={wrs_C}, D={wrs_D}")
+
+
+@cocotb.test()
+async def test_j_rd_wr_collision(dut):
+    """D1: a dirty-victim writeback overlapping a fill miss must never drive
+    mem_rd and mem_wr together, and the writeback must land at its own
+    address.
+
+    Seed: A is the victim's line, C the fill address. C shares its home and
+    L2 set with A, so the victim address rebuilt from victim_tag(A) and the
+    bank-accepted context C is exactly A. The dirty victim is pulsed in the
+    cycle the REM response is sampled: its WB entry is pushed at the edge
+    that enters S_MEM_RD, so it sits at the WB head exactly while the fill
+    read is active (!wb_empty && !wb_busy).
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await reset(dut)
+
+    A = 0x1000        # the victim's line
+    C = 0x1040        # the fill address: same home + L2 set as A
+    PAT_A = 0xA5A5
+    PAT_C = 0xC3C3
+    PAT_VICTIM = 0x5A5A
+    await preload(dut, A, PAT_A)
+    await preload(dut, C, PAT_C)
+
+    dut.cfg_hit.value = 0
+    dut.cfg_dirty.value = 0
+    dut.cfg_delay.value = 2
+
+    events = []
+    collisions = []
+    cocotb.start_soon(monitor(dut, events))
+    cocotb.start_soon(collision_monitor(dut, collisions))
+
+    read_task = cocotb.start_soon(dir_read(dut, C))
+    for _ in range(200):
+        await RisingEdge(dut.clk)
+        await ReadOnly()
+        if int(dut.rem_resp_valid_obs.value):
+            break
+    else:
+        raise AssertionError("no REM response")
+    # the adapter samples the response at the end of this cycle and enters
+    # S_MEM_RD; the victim pulse is sampled at the same edge
+    await pulse_victim(dut, 1, tag(A), PAT_VICTIM)
+
+    fill = await read_task
+    await ClockCycles(dut.clk, 5)
+
+    # A1: no cycle drove both channels
+    assert not collisions, \
+        f"A1: mem_rd and mem_wr were high together: {collisions}"
+    # A2: the fill installed C's memory contents, not A's
+    assert fill == PAT_C, f"A2: fill data {fill:#x} != memory at C {PAT_C:#x}"
+    taps = [e for e in events if e[0] == "tap" and e[1] == C]
+    assert taps and taps[-1][2] == PAT_C, f"A2: install events {taps}"
+    # A3: the writeback landed at A (and nothing wrote the victim data to C)
+    wrs_A = [e for e in events if e[0] == "wr" and e[1] == A]
+    wrs_C = [e for e in events if e[0] == "wr" and e[1] == C
+             and e[2] == PAT_VICTIM]
+    assert wrs_A and wrs_A[0][2] == PAT_VICTIM, \
+        f"A3: no writeback to A with the victim data (events {events})"
+    assert not wrs_C, f"A3: the victim data was written to C: {wrs_C}"
+    assert await dir_read(dut, A) == PAT_VICTIM, \
+        "A3: memory at A does not hold the victim data"
