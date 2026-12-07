@@ -57,3 +57,11 @@ white_papers/redundancies/
 # Supervisor's folders (not project deliverables)
 ppt/
 rtl.zip
+
+# Vivado run scratch (the reports and notes are committed; these are not)
+syn/fpga/vivado.log
+syn/fpga/vivado.jou
+syn/fpga/fpga_top.bit
+syn/fpga/*.dcp
+syn/fpga/*.rpx
+syn/fpga/*.wdb
