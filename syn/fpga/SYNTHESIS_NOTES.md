@@ -165,6 +165,49 @@ The diagnosis suggests **C now, A (a real re-scope) as a project** if an FPGA
 build is required, and **B only together with A** for timing. This is the
 supervisor's call; nothing was changed to pursue any of them.
 
+## Path recommendation
+
+Three paths, with honest effort estimates:
+
+**Path C — Simulation deliverable (recommended default).**
+The project is a complete, verified simulation model of a cache-coherent
+fabric. 137/137 spec gate, 31 suites green, mutations 20/20, CI green.
+The "FPGA implementation" claim in WP §6.1 is not achievable at this scope.
+Effort: 0 RTL days. The report (§5-7 of docs/10_PROJECT_REPORT.md) and the
+README already document the gap honestly.
+
+**Path A — Re-architect for FPGA fit.**
+Reduce FIFO depth 36→8, VC count 4→2, possibly bus width 512→128. Requires
+re-baselining all 31 suites and re-proving the deadlock-freedom lemmas.
+This is scope-down, not tuning. Effort: 4-6 weeks. Viable only if a working
+board is a hard requirement.
+
+**Path B — Bigger FPGA.**
+The measured design is 277,324 LUTs. The XC7A200T (215k LUTs) is therefore
+still too small; a device needs roughly 300k+ LUTs (e.g. a Kintex-7 XC7K325T,
+or the XC7Z100 at 277k with zero headroom) just for the LUTs. And WNS is
+−111.8 ns: timing does not close at 100 MHz on any device without
+pipelining. Path B only works together with Path A (or with a relaxed clock
+target of ~8 MHz, which is not a useful board). Effort: 2-3 days for a part
+swap + a board, but it does not fix the timing problem.
+
+**Recommendation**: Path C unless the project's deliverable explicitly
+requires a working bitstream. The synthesis result answered "does it fit?"
+— and the honest answer is "not at this scope."
+
+## WP §6.1 errata (not edited in the WP; flagged for supervisor)
+
+The white paper §6.1 states two claims that this synthesis round disproves:
+  1. The package is given as `xc7z020clg400-1` — the ZedBoard's actual
+     package is `xc7z020clg484-1`; the board XDC pin LOCs only exist on
+     CLG484. The synthesis script uses `clg484-1`; the WP text should be
+     corrected.
+  2. The budget is stated as "LUT ≤ 20,000" — current implementation is
+     277,324 LUTs (13.9×). The claim is not achievable without
+     re-architecture (Path A).
+The correction is a supervisor decision; this document flags it rather than
+editing the WP.
+
 ## Deferred to board bring-up
 - Bitstream generation: not attempted (synthesis does not complete on the
   committed RTL; timing does not close even in the scratch run)
