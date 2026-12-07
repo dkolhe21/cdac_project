@@ -17,6 +17,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 LINT_DIR = Path(__file__).resolve().parent
@@ -69,7 +70,7 @@ def check_verilator(mod, cfg, results):
 
 def check_iverilog(mod, cfg, results):
     flags = cfg["flags"]
-    out_vvp = cfg.get("output", "/tmp/opencode/check_rules_iverilog.vvp")
+    out_vvp = cfg.get("output") or str(Path(tempfile.gettempdir()) / "check_rules_iverilog.vvp")
     cmd = ["iverilog", *flags, "-o", out_vvp, *mod["sources"]]
     rc, out = run(cmd, REPO)
     # CR03: compile exits 0; Icarus 'sorry:' limitation notes are not violations.

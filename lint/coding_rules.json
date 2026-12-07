@@ -16,8 +16,7 @@
   },
   "iverilog": {
     "flags": ["-g2012", "-Wall", "-Irtl/pkg"],
-    "ignore_lines": ["sorry:"],
-    "output": "/tmp/opencode/check_rules_iverilog.vvp"
+    "ignore_lines": ["sorry:"]
   },
   "rules": [
     {"id": "CR01", "tool": "verilator", "kind": "lint_clean", "text": "Verilator lint exits 0: no %Error line"},
