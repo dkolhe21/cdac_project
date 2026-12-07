@@ -45,28 +45,36 @@ module fpga_mem import tile_pkg::*; #(
     logic [MEM_LINES-1:0] written;                // one flag per line
     logic [IDX_W-1:0]     idx;
     logic [LINE_BITS-1:0] rdata_q;
+    logic                 rd_valid_q;            // the read data is meaningful
     logic                 in_window;
 
     assign in_window = (mem_addr < WINDOW_END);
     assign idx       = mem_addr[IDX_W+5:6];      // the line number (addr >> 6)
     assign mem_ready = 1'b1;
-    assign mem_rdata = rdata_q;
+
+    always_ff @(posedge clk) begin
+      // The data register has NO reset: BRAM cannot reset its contents, and
+      // the output is gated by rd_valid_q (reset below), so a cold read as
+      // zero is still guaranteed.
+      if (mem_wr && in_window) mem[idx] <= mem_wdata;
+      if (mem_rd) rdata_q <= mem[idx];
+    end
 
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
-        written <= '0;
-        rdata_q <= '0;
+        written    <= '0;
+        rd_valid_q <= 1'b0;
       end else begin
         if (mem_wr && in_window) begin
-          mem[idx]     <= mem_wdata;
           written[idx] <= 1'b1;
         end
         if (mem_rd) begin
-          if (in_window && written[idx]) rdata_q <= mem[idx];
-          else                           rdata_q <= '0;
+          rd_valid_q <= in_window && written[idx];
         end
       end
     end
+
+    assign mem_rdata = rd_valid_q ? rdata_q : '0;
 
 endmodule
 `endif
