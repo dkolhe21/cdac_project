@@ -11,7 +11,7 @@ reference model, and a documentation gate.
 |---|---|
 | RTL | Landed for **2×2** (4 CPU tiles) and **4×4** (15 CPU tiles + 1 DMA tile) |
 | FPGA target | **2×2** on ZedBoard **XC7Z020** at 100 MHz |
-| Synthesis / timing | **Not yet run in this tree** — `syn/fpga/` has constraints only, so utilization and timing closure are unproven |
+| Synthesis (XC7Z020) | ⚠️ Runs but over budget — 277,324 LUTs vs 20k target; WNS −111.8 ns (~8 MHz). See [syn/fpga/SYNTHESIS_NOTES.md](syn/fpga/SYNTHESIS_NOTES.md) and [docs/10_PROJECT_REPORT.md §5](docs/10_PROJECT_REPORT.md). |
 | 4×4 | **Simulation only** — no place-and-route, bitstream or board bring-up |
 | DMA tile | **Gated**, 4×4 only, and not claimed as a project contribution |
 | Formal | SVA harnesses and historical evidence under `tb_rtl_evidence/`; see `docs/06_VERIFICATION_PLAN.md` |
@@ -79,9 +79,11 @@ for the audit trail, not as a current result.
 
 ## Limitations
 
-- No synthesis, place-and-route, utilization or timing report exists in this tree. The 100 MHz / XC7Z020 claim is a target, not a closed result.
+- **FPGA fit**: the design synthesizes but exceeds the XC7Z020 LUT budget by 13.9×. The overflow is architectural (buffering sized for a larger device), not a synthesis-attribute issue. Re-architecture (Path A) is a 4–6 week scope; the project as committed is a **simulation-verified deliverable** (Path C).
+- **Timing**: WNS −111.8 ns at the 100 MHz target (~8 MHz achieved). Any FPGA path needs pipelining, which is a re-architecture, not a pin change.
+- **Formal verification**: the K=64 re-run is deferred to the college machine (no sby/yosys on this host). The `college-formal` branch is stale — it predates the Phase D and Phase F1 dir_ctrl unfreezes — and must be rebased before any formal run.
+- **Interface refactor**: the long mesh_top port list is real debt; deferred until the FPGA path is decided.
 - The 4×4 configuration is simulated only; the DMA track is gated.
-- Formal runs on the directory controller are long; k-induction depths have not yet been reduced by splitting the controller.
 - CI runs the Python gates and the lint only; the cocotb suites are run manually (they need cocotb + Icarus and take long).
 
 ## License
