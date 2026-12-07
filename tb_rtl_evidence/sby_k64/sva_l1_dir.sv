@@ -31,7 +31,11 @@ module sva_l1_dir import tile_pkg::*; (
     input logic                  l1_0_dispatch,
     input msg_type_t             l1_0_rx_msg,
     input logic                  l1_1_dispatch,
-    input msg_type_t             l1_1_rx_msg
+    input msg_type_t             l1_1_rx_msg,
+    input logic                  l1_0_req_valid,
+    input logic [FLIT_W-1:0]     l1_0_req_flit,
+    input logic                  l1_1_req_valid,
+    input logic [FLIT_W-1:0]     l1_1_req_flit
 );
 
   localparam int NT = 2;   // L1 controllers instantiated in the formal harness
@@ -57,6 +61,45 @@ module sva_l1_dir import tile_pkg::*; (
   assign own1    = (l1_1_state == L1_E) || (l1_1_state == L1_M) ||
                    (l1_1_state == L1_EI_A) || (l1_1_state == L1_MI_A);
 
+  // ── Ruling B5: track in-flight PUTS/PUTM per tile ─────────────────────────
+  logic [1:0] puts_inflight;
+  logic [6:0] puts_timer [2];
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      puts_inflight <= 2'b00;
+      puts_timer[0] <= 7'd0;
+      puts_timer[1] <= 7'd0;
+    end else begin
+      // Tile 0
+      if (!dir_rxq_empty && (dir_rx_msg == MSG_PUTS || dir_rx_msg == MSG_PUTM) &&
+          dir_rx_src == 2'd0) begin
+        puts_inflight[0] <= 1'b0;
+        puts_timer[0]    <= 7'd0;
+      end else if (l1_0_req_valid && l1_0_req_flit[HDR_HEAD] &&
+                   (msg_type_t'(l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO]) == MSG_PUTS ||
+                    msg_type_t'(l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO]) == MSG_PUTM)) begin
+        puts_inflight[0] <= 1'b1;
+        puts_timer[0]    <= 7'd0;
+      end else if (puts_inflight[0] && puts_timer[0] != 7'd127) begin
+        puts_timer[0] <= puts_timer[0] + 7'd1;
+      end
+
+      // Tile 1
+      if (!dir_rxq_empty && (dir_rx_msg == MSG_PUTS || dir_rx_msg == MSG_PUTM) &&
+          dir_rx_src == 2'd1) begin
+        puts_inflight[1] <= 1'b0;
+        puts_timer[1]    <= 7'd0;
+      end else if (l1_1_req_valid && l1_1_req_flit[HDR_HEAD] &&
+                   (msg_type_t'(l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO]) == MSG_PUTS ||
+                    msg_type_t'(l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO]) == MSG_PUTM)) begin
+        puts_inflight[1] <= 1'b1;
+        puts_timer[1]    <= 7'd0;
+      end else if (puts_inflight[1] && puts_timer[1] != 7'd127) begin
+        puts_timer[1] <= puts_timer[1] + 7'd1;
+      end
+    end
+  end
+
   always_ff @(posedge clk) if (rst_n) begin
 
     // ── A1 — MESI invariants ────────────────────────────────────────────────
@@ -70,9 +113,17 @@ module sva_l1_dir import tile_pkg::*; (
     // A2.1 DIR_I iff no stable L1 holds the line.
     a2_1: assert (!(dir_state == DIR_I &&
                     (is_held(l1_0_state) || is_held(l1_1_state))));
-    // A2.2 DIR_S => sharers are exactly the S copies.
-    a2_2: assert (dir_state != DIR_S ||
-                  dir_sharers == ((s0 ? 1 : 0) | (s1 ? 2 : 0)));
+    // A2.2 (Ruling B5): A2.2a strict missing bit (S, E, or M has bit set),
+    // A2.2b bounded extra bit (allowed only while puts_inflight[tile] == 1, <= 64 cycles).
+    a2_2: assert (dir_state != DIR_S || (
+                  (!is_held(l1_0_state) || dir_sharers[0]) &&
+                  (!is_held(l1_1_state) || dir_sharers[1]) &&
+                  (!dir_sharers[0] || is_held(l1_0_state) ||
+                   (puts_inflight[0] && puts_timer[0] <= 7'd64)) &&
+                  (!dir_sharers[1] || is_held(l1_1_state) ||
+                   (puts_inflight[1] && puts_timer[1] <= 7'd64))));
+    c_stale_bit_0: cover (puts_inflight[0] && !is_held(l1_0_state) && dir_sharers[0]);
+    c_stale_bit_1: cover (puts_inflight[1] && !is_held(l1_1_state) && dir_sharers[1]);
     // A2.3 DIR_E/M => the only holder is Owner (a release transient still counts).
     a2_3: assert (!((dir_state == DIR_E || dir_state == DIR_M) &&
                     !((dir_owner == 0 && own0 && !is_held(l1_1_state)) ||
@@ -154,6 +205,44 @@ module sva_l1_dir import tile_pkg::*; (
                           ($past(l1_1_dispatch) && $past(l1_1_rx_msg) == MSG_PUTACK));
     end
   end
+
+  // ── Ruling D2: UNBLOCK for tx N leaves L1 before any request for tx N+1 ──
+  logic [1:0] unblk_pending;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      unblk_pending <= 2'b00;
+    end else begin
+      if (l1_0_req_valid && l1_0_req_flit[HDR_HEAD] &&
+          msg_type_t'(l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO]) == MSG_UNBLOCK)
+        unblk_pending[0] <= 1'b0;
+      else if (l1_0_dispatch && l1_0_rx_msg == MSG_DATA &&
+               (l1_0_state == L1_IS_D || l1_0_state == L1_IM_D || l1_0_state == L1_SM_D))
+        unblk_pending[0] <= 1'b1;
+
+      if (l1_1_req_valid && l1_1_req_flit[HDR_HEAD] &&
+          msg_type_t'(l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO]) == MSG_UNBLOCK)
+        unblk_pending[1] <= 1'b0;
+      else if (l1_1_dispatch && l1_1_rx_msg == MSG_DATA &&
+               (l1_1_state == L1_IS_D || l1_1_state == L1_IM_D || l1_1_state == L1_SM_D))
+        unblk_pending[1] <= 1'b1;
+
+      if (unblk_pending[0] && l1_0_req_valid && l1_0_req_flit[HDR_HEAD]) begin
+        a_d2_unblk_before_req_0: assert (
+            msg_type_t'(l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_GETS &&
+            msg_type_t'(l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_GETM &&
+            msg_type_t'(l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_PUTM &&
+            msg_type_t'(l1_0_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_PUTS);
+      end
+      if (unblk_pending[1] && l1_1_req_valid && l1_1_req_flit[HDR_HEAD]) begin
+        a_d2_unblk_before_req_1: assert (
+            msg_type_t'(l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_GETS &&
+            msg_type_t'(l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_GETM &&
+            msg_type_t'(l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_PUTM &&
+            msg_type_t'(l1_1_req_flit[HDR_MSG_HI:HDR_MSG_LO]) != MSG_PUTS);
+      end
+    end
+  end
+
   // ── A_DATAFWD_SINGLE (Q29 interim ruling) ─────────────────────────────────
   // At most one DATAFWD may be in flight per line per requester.
   //

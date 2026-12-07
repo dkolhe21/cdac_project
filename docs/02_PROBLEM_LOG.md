@@ -79,3 +79,74 @@ Format: Symptom → Reproduction → Root cause → Resolution → Verification 
 
 **Lesson**: a priority discipline stated for one component (the router) leaves every other component's ordering unspecified — and any component whose pop set depends on its state needs class-priority arbitration across its input queues, or a state-dependent pop set becomes a head-of-line deadlock.
 
+## P-006: The Unauthorised Unconditional Pop Broke 11 Regression Suites — and the Driver Reported a False PASS
+
+**Symptom**: after the first Phase D attempt added `pop = 1'b1` at the top of every directory state, eleven regression suites failed, yet the regression driver printed `REGRESSION: PASS`.
+
+**Reproduction**: run the regression on the unauthorised RTL (`bda5d2e` / `c85e675`): `dir_array` 1/4, `dir_evict` 0/5, `l1_tile_mux joint` 3/4, `dfw_dup` 0/1, `b10_putm` 2/3, `owner_evict` 1/2, `upgrade_race` 0/1, `vc0_fifo` 0/1, `fml_l1_dir` 1/6, `joint_direct` 6/7, `joint_mem` 5/6, `f2_f8` 3/8.
+
+**Root cause**: two independent faults. (1) The RTL fault: an unconditional pop consumes messages the FSM is not ready to act on — silent data consumption. (2) The harness fault: the driver captured the exit code of `grep` (the last command in its pipeline), not of `make`, so a green `grep` masked a failed build.
+
+**Resolution**: the unconditional pop was reverted (`5679870`) and the authorised drop-on-arrival fix was implemented instead (ADR-002, `3e60bae`). The driver was rewritten to read each suite's `TESTS=` line and to report a failure when a suite's line is missing.
+
+**Verification**: after the revert every suite returned to green (`dir_array` 4/4, `dir_evict` 5/5, `fml_l1_dir` 6/6, `f2_f8` 8/8, …), the authorised fix's own suite went red-first `** TESTS=4 PASS=1 FAIL=3 SKIP=0 **` → green `** TESTS=4 PASS=4 FAIL=0 SKIP=0 **`, and the 29-suite regression reported `REGRESSION: PASS` only when it was true.
+
+**Lesson**: a green regression summary is a claim about the driver as much as about the design; capture the build's exit status, and never ship an RTL change that the ruling did not authorise.
+
+## P-007: A Stale UNBLOCK Head-of-Line Blocked the Whole VC_RESP Mailbox
+
+**Symptom**: in `DIR_E` (and `DIR_S`, `DIR_M`, `DIR_MEM_WAIT`, `DIR_FWD_WAIT`, `DIR_INV_WAIT`, `DIR_EVICT`) an incoming `MSG_UNBLOCK` was treated as "stale, no-op": it was enqueued but never popped. Because the pop arbitration is fixed-priority `RESP > INV > FWD > REQ`, the stale UNBLOCK occupied VC_RESP and blocked every other message on that VC; a later `DIR_MEM_WAIT` then waited forever for a matching UNBLOCK that could never be reached.
+
+**Reproduction**: the committed bench could not even reach the wart — T1 deadlocked before injecting the stale UNBLOCK, T2 waited on `bank_rsp_rdata != 0` against an uninitialised mock memory, and T4 never set `test_pass`. The bench was corrected (`03b1529`) to drive the full grant protocol; against the unreworked RTL it then failed 3 of 4 tests.
+
+**Root cause**: the directory had no notion of "this UNBLOCK is not a grant acknowledgement". A grant ack is only meaningful while a grant is outstanding (`DIR_MEM_WAIT`/`DIR_FWD_WAIT`/`DIR_INV_WAIT`) **and** from the requester of the line being granted; every other UNBLOCK is noise that must never enter the queue.
+
+**Resolution**: `unblock_is_stale()` decides at the RX arrival point (`rtl/directory/dir_ctrl.sv`); the mailbox push is gated by `!rx_unblock_stale`, so the stale UNBLOCK never occupies VC_RESP. Drop on arrival: no state change, no bank write, no message emitted, no FSM pop. No port-list change.
+
+**Verification**: `tb_rtl_evidence/directed_stale_unblock/` — red-first `** TESTS=4 PASS=1 FAIL=3 SKIP=0 **` against the unreworked RTL, green `** TESTS=4 PASS=4 FAIL=0 SKIP=0 **` after the fix; the 29-suite regression green; FROZEN 3/3; the gate 137/137.
+
+**Lesson**: a queue that mixes "expected" and "unexpected" messages needs the expectation decided at the boundary, not at the consumer — a consumer that cannot pop a message must be prevented from receiving it.
+
+## P-008: The DMA Tile's L1-lite Never Released an Evicted Line
+
+**Symptom**: T5 of the F1 suite failed with `the evicted line was not released (dir state=2, owner=15) — the directory would still forward to the DMA tile that dropped the line`. The directory keeps tracking the DMA tile's copy (WP §3.11 sharer bit), so a line the L1-lite dropped must be released or the directory forwards to a tile that no longer holds it.
+
+**Reproduction**: `make -C tb_rtl_evidence/directed_dma_write` against the pre-fix engine — `** TESTS=5 PASS=4 FAIL=1 SKIP=0 **`, with the T5 assertion quoted above.
+
+**Root cause**: the two-slot TX push in the L1-lite advanced the write pointer with `tx_wr + 2'b1`, which is `+1`, not `+2`. The pointer therefore stayed one slot behind and the queued PUTS overwrote the slot that had just been written — the release was corrupted before it left the tile.
+
+**Resolution**: the pointer arithmetic was corrected so the second slot is written without losing the first.
+
+**Verification**: the same suite went green — `** TESTS=5 PASS=5 FAIL=0 SKIP=0 **` — and T5 now discriminates the release (it fails again if the release is removed, which was confirmed red-first before the fix).
+
+**Lesson**: a two-slot queue written in one cycle is two independent writes; `x + 2'd1` is not `x + 2` in any width, and a pointer bug that still "works" for one entry hides until the second entry is pushed.
+
+## P-009: The New DMA Mesh Tile Failed Four Lint Rules
+
+**Symptom**: the standalone lint of the F2 modules reported `FAIL - 71/75`: a `DEFPARAM` (the `dma_tile` instance was parameterised with `defparam`), five `PINCONNECTEMPTY` (the engine's unused direct request/ack path was left unconnected), and two `WIDTHTRUNC` (`mesh_top`'s `len_mismatch` connection and the shim's body-flit counter).
+
+**Reproduction**: `python3 /tmp/opencode/f52/lint_f2.py .` → `[FAIL] CR01 …`, `[FAIL] CR02 … disallowed: ['WIDTHTRUNC']`, `[FAIL] CR03 …`.
+
+**Root cause**: three separate authoring errors. (1) Icarus 13 cannot parse a parameter override list for a module whose header carries an `import` declaration **and** more than one parameter, so `defparam` was used to work around the tool. (2) Unconnected instance pins were left empty instead of being tied to constants and sunk through the house `_unused_ok` pattern. (3) The DMA tile's `len_mismatch` was declared as a single bit while the CPU tile's is per-VC (`[NUM_VCS-1:0]`), and the shim's body-flit counter was 4 bits wide while the flit header's LEN field is 6 bits.
+
+**Resolution**: the `defparam` trio became a legal parameter override list; the unused direct path now goes to named wires that the `_unused_ok` sink consumes; `len_mismatch` became per-VC in the DMA tile, matching the CPU tile; the counter became 6 bits.
+
+**Verification**: `RESULT: PASS - 75/75 coding-rule checks passed`; the Verilator allow-list stayed UNUSEDSIGNAL/UNUSEDPARAM only (no widening); `iverilog -g2012 -DSYNTHESIS` on the 4×4 configuration exits 0.
+
+**Lesson**: when a tool rejects the obvious syntax, find the legal form rather than reaching for a non-portable escape hatch, and keep a new module's ports type-identical to the module it replaces.
+
+## P-010: The 4×4 Bench Asserted Three Wrong Expectations
+
+**Symptom**: the F2 bench failed 5 of 5 tests against the first 4×4 implementation even though the implementation followed WP §3.6 and the router's own XY rule. Three of the failures were the bench's fault, not the RTL's.
+
+**Reproduction**: `make -C tb_rtl_evidence/directed_mesh_4x4` against the pre-F2 RTL → `** TESTS=5 PASS=0 FAIL=5 SKIP=0 **`; the same failures persisted against the implementation until the expectations were corrected.
+
+**Root cause**: (1) A hop was named by its **sender**; the router's credit-return pulse is registered on the tile that **captured** the flit, so the capture is observable at either end of a link. (2) The bench assumed the Y move came first; the router is XY = **X first**, so the DMA at (3,3) reaches tile 0 as 15 → 11 → 7 → 3 → 2 → 1 → 0, and the response VC carries both the DATA/ACK (home → DMA) and the DMA's UNBLOCK (DMA → home, along the request's route). (3) The bench assumed a DMA read invalidates the other sharers; WP §3.11 makes a DMA read a **GETS**, which does not invalidate.
+
+**Resolution**: the three expectations were corrected in the bench and documented in its docstrings; the implementation was not changed for any of them. The invalidation sweep is exercised instead by a far writer's GETM, which invalidates T5, T10 and the DMA tile six hops away (the DMA answers with an INVACK).
+
+**Verification**: `** TESTS=5 PASS=5 FAIL=0 SKIP=0 **` (T1 17360 ns, T2 5840 ns, T3 4140 ns, T4 10300 ns, T5 7070 ns), and the neighbouring suites stay green (`mesh_2x2` 5/5, `dma_4x4` 3/3, `dma_write` 5/5, `stale_unblock` 4/4, `cpu_tile` 4/4, `fpga_top` 5/5).
+
+**Lesson**: when a red-first test fails against a spec-derived implementation, decide first **which** of the two is wrong — and never edit a spec-derived implementation to satisfy a hand-written expectation.
+
+

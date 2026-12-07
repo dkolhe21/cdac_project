@@ -315,8 +315,25 @@ module fml_l1_dir import tile_pkg::*; (
     .dir_rsp_valid(dir_rsp_valid), .dir_rsp_flit(dir_rsp_flit),
     .dir_rxq_empty(dir_rxq_empty), .dir_rx_msg(dir_rx_msg), .dir_rx_src(dir_rx_src),
     .l1_0_dispatch(l1_0_dispatch), .l1_0_rx_msg(l1_0_rx_msg),
-    .l1_1_dispatch(l1_1_dispatch), .l1_1_rx_msg(l1_1_rx_msg)
+    .l1_1_dispatch(l1_1_dispatch), .l1_1_rx_msg(l1_1_rx_msg),
+    .l1_0_req_valid(l1_0_req_valid), .l1_0_req_flit(l1_0_req_flit),
+    .l1_1_req_valid(l1_1_req_valid), .l1_1_req_flit(l1_1_req_flit)
   );
+
+  // History flag: DATA received for the current transaction at each L1 (no L1 state used).
+  logic [1:0] data_rcvd;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      data_rcvd <= 2'b00;
+    end else begin
+      if (dir_req_valid && dir_req_flit[HDR_HEAD] &&
+          dir_req_flit[HDR_MSG_HI:HDR_MSG_LO] == MSG_UNBLOCK) begin
+        data_rcvd[dir_req_flit[HDR_SRC_LO]] <= 1'b0;
+      end
+      if (l1_0_dispatch && l1_0_rx_msg == MSG_DATA) data_rcvd[0] <= 1'b1;
+      if (l1_1_dispatch && l1_1_rx_msg == MSG_DATA) data_rcvd[1] <= 1'b1;
+    end
+  end
 
   // ── the Q29 tracker: a DATAFWD in flight, per requester ──────────────────
   // Q29 (interim, reject-with-error): at most one DATAFWD may be in flight
@@ -409,17 +426,12 @@ module fml_l1_dir import tile_pkg::*; (
     if (dir_rsp_valid && dir_rsp_flit[HDR_HEAD]) begin
       env_dir_dst: assume (dir_rsp_flit[HDR_DEST_LO +: TILE_ID_W] < 2);
     end
-    // WP §3.3 rule 6 / Appendix A L1-FSM table: the requester emits MSG_UNBLOCK
-    // only on the DATA-install exit of IS_D/IM_D/SM_D, i.e. after it has
-    // received DATA and installed the line — so when the directory takes a
-    // UNBLOCK from its pending req_tile, that tile's L1 holds the line in
-    // S, E or M. ASSUMPTION: restricts the BMC state space; it is not a proof.
+    // Ruling D2: UNBLOCK is sent only after DATA was received for that transaction
+    // (history flag data_rcvd; does not constrain current L1 state).
     if (dir_req_valid && dir_req_flit[HDR_HEAD] &&
         dir_req_flit[HDR_MSG_HI:HDR_MSG_LO] == MSG_UNBLOCK &&
         dir_req_flit[HDR_SRC_HI:HDR_SRC_LO] == dir_req_tile) begin
-      env_unblk_installed: assume (dir_req_tile == 2'd0 ?
-          (l1_0_state == L1_S || l1_0_state == L1_E || l1_0_state == L1_M) :
-          (l1_1_state == L1_S || l1_1_state == L1_E || l1_1_state == L1_M));
+      env_unblk_after_data: assume (data_rcvd[dir_req_tile[0]]);
     end
     // Q29 (interim, reject-with-error): at most one DATAFWD may be in flight
     // per line per requester. The RTL drops a duplicate with an $error
