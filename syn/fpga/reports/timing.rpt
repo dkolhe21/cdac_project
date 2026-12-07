@@ -1,0 +1,603 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.1 (lin64) Build 6511674 Tue Jun 16 11:01:26 MDT 2026
+| Date         : Tue Dec  8 00:02:23 2026
+| Host         : DKKARCH running 64-bit Arch Linux
+| Command      : report_timing_summary -file syn/fpga/reports/timing.rpt -delay_type max
+| Design       : fpga_top
+| Device       : 7z020-clg484
+| Speed File   : -1  PRODUCTION 1.12 2019-11-22
+| Design State : Synthesized
+---------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Summary Report
+
+------------------------------------------------------------------------------------------------
+| Timer Settings
+| --------------
+------------------------------------------------------------------------------------------------
+
+  Enable Multi Corner Analysis               :  Yes
+  Enable Pessimism Removal                   :  Yes
+  Pessimism Removal Resolution               :  Nearest Common Node
+  Enable Input Delay Default Clock           :  No
+  Enable Preset / Clear Arcs                 :  No
+  Disable Flight Delays                      :  No
+  Ignore I/O Paths                           :  No
+  Timing Early Launch at Borrowing Latches   :  No
+  Borrow Time for Max Delay Exceptions       :  Yes
+  Merge Timing Exceptions                    :  Yes
+  Inter-SLR Compensation                     :  Conservative
+
+  Corner  Analyze    Analyze    
+  Name    Max Paths  Min Paths  
+  ------  ---------  ---------  
+  Slow    Yes        Yes        
+  Fast    Yes        Yes        
+
+
+------------------------------------------------------------------------------------------------
+| Report Methodology
+| ------------------
+------------------------------------------------------------------------------------------------
+
+No report available as report_methodology has not been run prior. Run report_methodology on the current design for the summary of methodology violations.
+
+
+
+check_timing report
+
+Table of Contents
+-----------------
+1. checking no_clock (0)
+2. checking constant_clock (0)
+3. checking pulse_width_clock (0)
+4. checking unconstrained_internal_endpoints (0)
+5. checking no_input_delay (1)
+6. checking no_output_delay (3)
+7. checking multiple_clock (0)
+8. checking generated_clocks (0)
+9. checking loops (0)
+10. checking partial_input_delay (0)
+11. checking partial_output_delay (0)
+12. checking latch_loops (0)
+
+1. checking no_clock (0)
+------------------------
+ There are 0 register/latch pins with no clock.
+
+
+2. checking constant_clock (0)
+------------------------------
+ There are 0 register/latch pins with constant_clock.
+
+
+3. checking pulse_width_clock (0)
+---------------------------------
+ There are 0 register/latch pins which need pulse_width check
+
+
+4. checking unconstrained_internal_endpoints (0)
+------------------------------------------------
+ There are 0 pins that are not constrained for maximum delay.
+
+ There are 0 pins that are not constrained for maximum delay due to constant clock.
+
+
+5. checking no_input_delay (1)
+------------------------------
+ There is 1 input port with no input delay specified. (HIGH)
+
+ There are 0 input ports with no input delay but user has a false path constraint.
+
+
+6. checking no_output_delay (3)
+-------------------------------
+ There are 3 ports with no output delay specified. (HIGH)
+
+ There are 0 ports with no output delay but user has a false path constraint
+
+ There are 0 ports with no output delay but with a timing clock defined on it or propagating through it
+
+
+7. checking multiple_clock (0)
+------------------------------
+ There are 0 register/latch pins with multiple clocks.
+
+
+8. checking generated_clocks (0)
+--------------------------------
+ There are 0 generated clocks that are not connected to a clock source.
+
+
+9. checking loops (0)
+---------------------
+ There are 0 combinational loops in the design.
+
+
+10. checking partial_input_delay (0)
+------------------------------------
+ There are 0 input ports with partial input delay specified.
+
+
+11. checking partial_output_delay (0)
+-------------------------------------
+ There are 0 ports with partial output delay specified.
+
+
+12. checking latch_loops (0)
+----------------------------
+ There are 0 combinational latch loops in the design through latch input
+
+
+
+------------------------------------------------------------------------------------------------
+| Design Timing Summary
+| ---------------------
+------------------------------------------------------------------------------------------------
+
+     WNS(ns)       TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WPWS(ns)      TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints  
+     -------       -------  ---------------------  -------------------      --------      --------  ----------------------  --------------------  
+    -111.769  -1550304.125                 237176               812911         4.500         0.000                       0                344838  
+
+
+Timing constraints are not met.
+
+
+------------------------------------------------------------------------------------------------
+| Clock Summary
+| -------------
+------------------------------------------------------------------------------------------------
+
+Clock        Waveform(ns)       Period(ns)      Frequency(MHz)
+-----        ------------       ----------      --------------
+sys_clk_pin  {0.000 5.000}      10.000          100.000         
+
+
+------------------------------------------------------------------------------------------------
+| Intra Clock Table
+| -----------------
+------------------------------------------------------------------------------------------------
+
+Clock              WNS(ns)       TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WPWS(ns)      TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints  
+-----              -------       -------  ---------------------  -------------------      --------      --------  ----------------------  --------------------  
+sys_clk_pin       -111.769  -1550304.125                 237176               689418         4.500         0.000                       0                344838  
+
+
+------------------------------------------------------------------------------------------------
+| Inter Clock Table
+| -----------------
+------------------------------------------------------------------------------------------------
+
+From Clock    To Clock          WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints  
+----------    --------          -------      -------  ---------------------  -------------------  
+
+
+------------------------------------------------------------------------------------------------
+| Other Path Groups Table
+| -----------------------
+------------------------------------------------------------------------------------------------
+
+Path Group         From Clock         To Clock               WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints  
+----------         ----------         --------               -------      -------  ---------------------  -------------------  
+**async_default**  sys_clk_pin        sys_clk_pin              7.410        0.000                      0               123493  
+
+
+------------------------------------------------------------------------------------------------
+| Timing Details
+| --------------
+------------------------------------------------------------------------------------------------
+
+
+---------------------------------------------------------------------------------------------------
+From Clock:  sys_clk_pin
+  To Clock:  sys_clk_pin
+
+Setup :       237176  Failing Endpoints,  Worst Slack     -111.769ns,  Total Violation -1550304.121ns
+Hold  :           NA  Failing Endpoints,  Worst Slack           NA  ,  Total Violation           NA
+PW    :            0  Failing Endpoints,  Worst Slack        4.500ns,  Total Violation        0.000ns
+---------------------------------------------------------------------------------------------------
+
+
+Max Delay Paths
+--------------------------------------------------------------------------------------
+Slack (VIOLATED) :        -111.769ns  (required time - arrival time)
+  Source:                 u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_age_reg[1][0]/C
+                            (rising edge-triggered cell FDCE clocked by sys_clk_pin  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word_reg[0][8]/D
+                            (rising edge-triggered cell FDCE clocked by sys_clk_pin  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             sys_clk_pin
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            10.000ns  (sys_clk_pin rise@10.000ns - sys_clk_pin rise@0.000ns)
+  Data Path Delay:        121.762ns  (logic 19.764ns (16.232%)  route 101.998ns (83.768%))
+  Logic Levels:           135  (LUT2=1 LUT3=4 LUT4=3 LUT5=19 LUT6=101 MUXF7=7)
+  Clock Path Skew:        -0.049ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.924ns = ( 10.924 - 10.000 ) 
+    Source Clock Delay      (SCD):    0.973ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock sys_clk_pin rise edge)
+                                                      0.000     0.000 r  <hidden>
+    Y9                                                0.000     0.000 r  clk_100mhz
+                         net (fo=344837, unset)       0.973     0.973    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/clk_100mhz
+                         FDCE                                         r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_age_reg[1][0]/C
+  -------------------------------------------------------------------    -------------------
+                         FDCE (Prop_fdce_C_Q)         0.518     1.491 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_age_reg[1][0]/Q
+                         net (fo=38, unplaced)        1.040     2.531    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_age_reg_n_0_[1][0]
+                         LUT6 (Prop_lut6_I0_O)        0.295     2.826 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1796/O
+                         net (fo=1, unplaced)         0.902     3.728    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1796_n_0
+                         LUT5 (Prop_lut5_I2_O)        0.124     3.852 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1771/O
+                         net (fo=15, unplaced)        0.502     4.354    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1771_n_0
+                         LUT3 (Prop_lut3_I1_O)        0.124     4.478 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1775/O
+                         net (fo=5, unplaced)         0.477     4.955    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1775_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124     5.079 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1768/O
+                         net (fo=1, unplaced)         0.902     5.981    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1768_n_0
+                         LUT5 (Prop_lut5_I2_O)        0.124     6.105 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1723/O
+                         net (fo=12, unplaced)        0.497     6.602    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1723_n_0
+                         LUT5 (Prop_lut5_I2_O)        0.124     6.726 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1762/O
+                         net (fo=1, unplaced)         1.111     7.837    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1762_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124     7.961 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1716/O
+                         net (fo=10, unplaced)        0.492     8.453    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1716_n_0
+                         LUT5 (Prop_lut5_I4_O)        0.124     8.577 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1655/O
+                         net (fo=3, unplaced)         0.467     9.044    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1655_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.124     9.168 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1760/O
+                         net (fo=2, unplaced)         0.913    10.081    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1760_n_0
+                         LUT5 (Prop_lut5_I1_O)        0.124    10.205 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1730/O
+                         net (fo=8, unplaced)         0.487    10.692    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1730_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    10.816 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1731/O
+                         net (fo=1, unplaced)         0.449    11.265    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1731_n_0
+                         LUT3 (Prop_lut3_I2_O)        0.124    11.389 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1659/O
+                         net (fo=2, unplaced)         0.460    11.849    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1659_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    11.973 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1601/O
+                         net (fo=3, unplaced)         0.920    12.893    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1601_n_0
+                         LUT5 (Prop_lut5_I1_O)        0.124    13.017 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1689/O
+                         net (fo=29, unplaced)        0.518    13.535    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1689_n_0
+                         LUT3 (Prop_lut3_I1_O)        0.124    13.659 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1721/O
+                         net (fo=1, unplaced)         0.449    14.108    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1721_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.124    14.232 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1651/O
+                         net (fo=1, unplaced)         0.902    15.134    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1651_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    15.258 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1598/O
+                         net (fo=16, unplaced)        0.473    15.731    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1598_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.124    15.855 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1702/O
+                         net (fo=1, unplaced)         1.111    16.966    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1702_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    17.090 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1644/O
+                         net (fo=1, unplaced)         0.902    17.992    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1644_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    18.116 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1594/O
+                         net (fo=3, unplaced)         0.920    19.036    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1594_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    19.160 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1735/O
+                         net (fo=23, unplaced)        0.512    19.672    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1735_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    19.796 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1671/O
+                         net (fo=2, unplaced)         0.913    20.709    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1671_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    20.833 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1616/O
+                         net (fo=3, unplaced)         1.129    21.962    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1616_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    22.086 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1582/O
+                         net (fo=16, unplaced)        0.503    22.589    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1582_n_0
+                         LUT2 (Prop_lut2_I1_O)        0.124    22.713 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1745/O
+                         net (fo=1, unplaced)         1.111    23.824    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1745_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    23.948 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1683/O
+                         net (fo=2, unplaced)         0.913    24.861    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1683_n_0
+                         LUT5 (Prop_lut5_I0_O)        0.124    24.985 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1622/O
+                         net (fo=3, unplaced)         0.920    25.905    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1622_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    26.029 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1612/O
+                         net (fo=18, unplaced)        0.506    26.535    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1612_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    26.659 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1628/O
+                         net (fo=1, unplaced)         0.902    27.561    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1628_n_0
+                         LUT5 (Prop_lut5_I2_O)        0.124    27.685 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1587/O
+                         net (fo=2, unplaced)         0.913    28.598    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1587_n_0
+                         LUT5 (Prop_lut5_I0_O)        0.124    28.722 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1570/O
+                         net (fo=3, unplaced)         0.920    29.642    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1570_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    29.766 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1566/O
+                         net (fo=16, unplaced)        0.503    30.269    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1566_n_0
+                         LUT5 (Prop_lut5_I3_O)        0.124    30.393 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1489/O
+                         net (fo=1, unplaced)         0.902    31.295    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1489_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    31.419 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1372/O
+                         net (fo=1, unplaced)         0.902    32.321    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1372_n_0
+                         LUT5 (Prop_lut5_I0_O)        0.124    32.445 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1204/O
+                         net (fo=4, unplaced)         0.926    33.371    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1204_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    33.495 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1502/O
+                         net (fo=23, unplaced)        0.512    34.007    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1502_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    34.131 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1506/O
+                         net (fo=1, unplaced)         0.902    35.033    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1506_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    35.157 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1382/O
+                         net (fo=2, unplaced)         0.913    36.070    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1382_n_0
+                         LUT5 (Prop_lut5_I0_O)        0.124    36.194 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1464/O
+                         net (fo=3, unplaced)         0.920    37.114    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1464_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    37.238 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1456/O
+                         net (fo=20, unplaced)        0.962    38.200    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1456_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    38.324 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1526/O
+                         net (fo=1, unplaced)         0.449    38.773    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1526_n_0
+                         LUT5 (Prop_lut5_I3_O)        0.124    38.897 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1390/O
+                         net (fo=1, unplaced)         0.902    39.799    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1390_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    39.923 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1212/O
+                         net (fo=5, unplaced)         0.930    40.853    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1212_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    40.977 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1337/O
+                         net (fo=51, unplaced)        0.532    41.509    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1337_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    41.633 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1194/O
+                         net (fo=4, unplaced)         1.135    42.768    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1194_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    42.892 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1123/O
+                         net (fo=5, unplaced)         0.930    43.822    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1123_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    43.946 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_901/O
+                         net (fo=3, unplaced)         0.683    44.629    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_901_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    44.753 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1336/O
+                         net (fo=15, unplaced)        1.164    45.917    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1336_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    46.041 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1403/O
+                         net (fo=2, unplaced)         0.913    46.954    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1403_n_0
+                         LUT5 (Prop_lut5_I0_O)        0.124    47.078 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1217/O
+                         net (fo=2, unplaced)         1.122    48.200    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1217_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    48.324 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_906/O
+                         net (fo=5, unplaced)         0.447    48.771    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_906_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    48.895 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_611/O
+                         net (fo=20, unplaced)        0.509    49.404    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_611_n_0
+                         LUT4 (Prop_lut4_I2_O)        0.124    49.528 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1105/O
+                         net (fo=16, unplaced)        0.528    50.056    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1105_n_0
+                         MUXF7 (Prop_muxf7_S_O)       0.314    50.370 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_814/O
+                         net (fo=2, unplaced)         0.916    51.286    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_814_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.298    51.584 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_546/O
+                         net (fo=5, unplaced)         0.930    52.514    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_546_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    52.638 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1073/O
+                         net (fo=7, unplaced)         0.484    53.122    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1073_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    53.246 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1033/O
+                         net (fo=16, unplaced)        0.528    53.774    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1033_n_0
+                         MUXF7 (Prop_muxf7_S_O)       0.314    54.088 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_1141/O
+                         net (fo=3, unplaced)         0.470    54.558    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_1141_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.298    54.856 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_836/O
+                         net (fo=1, unplaced)         0.449    55.305    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_836_n_0
+                         LUT5 (Prop_lut5_I4_O)        0.124    55.429 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_551/O
+                         net (fo=9, unplaced)         0.943    56.372    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_551_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    56.496 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_797/O
+                         net (fo=19, unplaced)        0.961    57.457    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_797_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    57.581 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1112/O
+                         net (fo=1, unplaced)         1.111    58.692    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1112_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    58.816 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_806/O
+                         net (fo=2, unplaced)         0.913    59.729    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_806_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    59.853 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_540/O
+                         net (fo=6, unplaced)         0.934    60.787    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_540_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    60.911 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_767/O
+                         net (fo=18, unplaced)        0.959    61.870    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_767_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    61.994 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1274/O
+                         net (fo=1, unplaced)         1.111    63.105    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1274_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    63.229 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1064/O
+                         net (fo=2, unplaced)         0.430    63.659    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1064_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.124    63.783 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_773/O
+                         net (fo=2, unplaced)         0.460    64.243    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_773_n_0
+                         LUT3 (Prop_lut3_I1_O)        0.124    64.367 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_553/O
+                         net (fo=1, unplaced)         0.902    65.269    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_553_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    65.393 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_297/O
+                         net (fo=11, unplaced)        0.495    65.888    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_297_n_0
+                         LUT4 (Prop_lut4_I2_O)        0.124    66.012 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_506/O
+                         net (fo=13, unplaced)        0.524    66.536    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_506_n_0
+                         MUXF7 (Prop_muxf7_S_O)       0.314    66.850 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_784/O
+                         net (fo=3, unplaced)         0.470    67.320    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_784_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.298    67.618 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_530/O
+                         net (fo=2, unplaced)         1.122    68.740    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_530_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    68.864 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_292/O
+                         net (fo=6, unplaced)         0.451    69.315    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_292_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    69.439 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_129/O
+                         net (fo=52, unplaced)        0.532    69.971    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_129_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    70.095 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_512/O
+                         net (fo=17, unplaced)        0.958    71.053    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_512_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    71.177 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_515/O
+                         net (fo=1, unplaced)         0.902    72.079    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_515_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    72.203 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_287/O
+                         net (fo=10, unplaced)        0.945    73.148    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_287_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    73.272 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_862/O
+                         net (fo=30, unplaced)        0.972    74.244    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_862_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    74.368 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1175/O
+                         net (fo=1, unplaced)         0.902    75.270    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1175_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    75.394 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_856/O
+                         net (fo=1, unplaced)         0.000    75.394    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_856_n_0
+                         MUXF7 (Prop_muxf7_I0_O)      0.241    75.635 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_565/O
+                         net (fo=4, unplaced)         0.929    76.564    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_565_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.298    76.862 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_300/O
+                         net (fo=4, unplaced)         0.443    77.305    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_300_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    77.429 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_870/O
+                         net (fo=96, unplaced)        0.548    77.977    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_870_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124    78.101 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_574/O
+                         net (fo=1, unplaced)         1.111    79.212    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_574_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    79.336 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_306/O
+                         net (fo=2, unplaced)         0.913    80.249    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_306_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.124    80.373 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_133/O
+                         net (fo=3, unplaced)         0.920    81.293    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_133_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    81.417 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_87/O
+                         net (fo=64, unplaced)        0.507    81.924    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_87_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    82.048 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_922/O
+                         net (fo=1, unplaced)         1.111    83.159    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_922_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    83.283 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_616/O
+                         net (fo=1, unplaced)         1.111    84.394    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_616_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    84.518 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_320/O
+                         net (fo=1, unplaced)         0.902    85.420    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_320_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    85.544 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_139/O
+                         net (fo=10, unplaced)        0.462    86.006    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_139_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    86.130 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_331/O
+                         net (fo=41, unplaced)        0.526    86.656    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_331_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.124    86.780 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_637/O
+                         net (fo=2, unplaced)         0.913    87.693    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_637_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    87.817 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_334/O
+                         net (fo=1, unplaced)         0.902    88.719    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_334_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    88.843 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_144/O
+                         net (fo=3, unplaced)         0.467    89.310    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_144_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    89.434 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_141/O
+                         net (fo=15, unplaced)        0.955    90.389    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_141_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    90.513 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1236/O
+                         net (fo=1, unplaced)         0.902    91.415    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_1236_n_0
+                         LUT5 (Prop_lut5_I1_O)        0.124    91.539 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_986/O
+                         net (fo=1, unplaced)         0.902    92.441    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_986_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    92.565 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_649/O
+                         net (fo=1, unplaced)         0.000    92.565    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_649_n_0
+                         MUXF7 (Prop_muxf7_I0_O)      0.241    92.806 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_341/O
+                         net (fo=3, unplaced)         0.470    93.276    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_341_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.298    93.574 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_149/O
+                         net (fo=2, unplaced)         1.122    94.696    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_149_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124    94.820 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_439/O
+                         net (fo=50, unplaced)        0.531    95.351    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_439_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    95.475 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_479/O
+                         net (fo=1, unplaced)         1.111    96.586    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_479_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    96.710 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_268/O
+                         net (fo=1, unplaced)         0.902    97.612    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_268_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124    97.736 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_121/O
+                         net (fo=3, unplaced)         0.437    98.173    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_121_n_0
+                         LUT4 (Prop_lut4_I0_O)        0.124    98.297 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_53/O
+                         net (fo=1, unplaced)         1.111    99.408    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_53_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124    99.532 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_26__0/O
+                         net (fo=34, unplaced)        0.522   100.054    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_26__0_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124   100.178 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_37/O
+                         net (fo=20, unplaced)        0.534   100.712    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_37_n_0
+                         MUXF7 (Prop_muxf7_S_O)       0.314   101.026 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_362/O
+                         net (fo=1, unplaced)         0.452   101.478    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr_reg[31]_i_362_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.298   101.776 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_157/O
+                         net (fo=1, unplaced)         0.902   102.678    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_157_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124   102.802 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_64/O
+                         net (fo=11, unplaced)        0.948   103.750    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_64_n_0
+                         LUT6 (Prop_lut6_I2_O)        0.124   103.874 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_47/O
+                         net (fo=57, unplaced)        0.988   104.862    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_47_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124   104.986 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_419/O
+                         net (fo=1, unplaced)         0.902   105.888    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_419_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.124   106.012 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_246/O
+                         net (fo=3, unplaced)         0.920   106.932    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_246_n_0
+                         LUT5 (Prop_lut5_I0_O)        0.124   107.056 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_110/O
+                         net (fo=1, unplaced)         1.111   108.167    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_110_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124   108.291 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_48/O
+                         net (fo=7, unplaced)         0.484   108.775    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_48_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.124   108.899 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_29/O
+                         net (fo=41, unplaced)        0.526   109.425    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_29_n_0
+                         LUT6 (Prop_lut6_I4_O)        0.124   109.549 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_67/O
+                         net (fo=1, unplaced)         1.111   110.660    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_67_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124   110.784 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_41/O
+                         net (fo=3, unplaced)         0.920   111.704    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_41_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.124   111.828 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_24/O
+                         net (fo=5, unplaced)         1.139   112.967    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_24_n_0
+                         LUT5 (Prop_lut5_I0_O)        0.124   113.091 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_42/O
+                         net (fo=23, unplaced)        0.512   113.603    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_42_n_0
+                         LUT6 (Prop_lut6_I3_O)        0.124   113.727 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_213/O
+                         net (fo=1, unplaced)         1.111   114.838    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_213_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124   114.962 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_91/O
+                         net (fo=1, unplaced)         0.902   115.864    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_91_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124   115.988 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_37/O
+                         net (fo=1, unplaced)         0.449   116.437    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_37_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.124   116.561 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_16__0/O
+                         net (fo=5, unplaced)         0.930   117.491    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_addr[31]_i_16__0_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.124   117.615 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][9]_i_14/O
+                         net (fo=346, unplaced)       0.580   118.195    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/lru_idx[0]
+                         LUT6 (Prop_lut6_I4_O)        0.124   118.319 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_sharers[3]_i_19__0/O
+                         net (fo=1, unplaced)         0.000   118.319    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_sharers[3]_i_19__0_n_0
+                         MUXF7 (Prop_muxf7_I1_O)      0.247   118.566 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_sharers_reg[3]_i_9/O
+                         net (fo=2, unplaced)         0.916   119.482    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_sharers_reg[3]_i_9_n_0
+                         LUT6 (Prop_lut6_I1_O)        0.298   119.780 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_sharers[3]_i_5__0/O
+                         net (fo=3, unplaced)         0.467   120.247    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/v_sharers[3]_i_5__0_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124   120.371 f  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_15__0/O
+                         net (fo=1, unplaced)         0.449   120.820    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_15__0_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.124   120.944 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_11__0/O
+                         net (fo=1, unplaced)         0.449   121.393    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_11__0_n_0
+                         LUT6 (Prop_lut6_I0_O)        0.124   121.517 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_6__0/O
+                         net (fo=1, unplaced)         0.449   121.966    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_6__0_n_0
+                         LUT6 (Prop_lut6_I5_O)        0.124   122.090 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_2__0/O
+                         net (fo=33, unplaced)        0.521   122.611    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/sh[3]
+                         LUT5 (Prop_lut5_I0_O)        0.124   122.735 r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[0][8]_i_1__0/O
+                         net (fo=1, unplaced)         0.000   122.735    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word[8]
+                         FDCE                                         r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word_reg[0][8]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock sys_clk_pin rise edge)
+                                                     10.000    10.000 r  <hidden>
+    Y9                                                0.000    10.000 r  clk_100mhz
+                         net (fo=344837, unset)       0.924    10.924    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/clk_100mhz
+                         FDCE                                         r  u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word_reg[0][8]/C
+                         clock pessimism              0.000    10.924    <hidden>
+                         clock uncertainty           -0.035    10.889    <hidden>
+                         FDCE (Setup_fdce_C_D)        0.077    10.966    u_mesh/g_tile[1].g_cpu.u_cpu_tile/u_dir/ent_word_reg[0][8]
+  -------------------------------------------------------------------
+                         required time                         10.966    <hidden>
+                         arrival time                        -122.735    <hidden>
+  -------------------------------------------------------------------
+                         slack                               -111.769    <hidden>
+
+
+
+
+
+Pulse Width Checks
+--------------------------------------------------------------------------------------
+Clock Name:         sys_clk_pin
+Waveform(ns):       { 0.000 5.000 }
+Period(ns):         10.000
+Sources:            { clk_100mhz }
+
+Check Type        Corner  Lib Pin             Reference Pin  Required(ns)  Actual(ns)  Slack(ns)  Location  Pin
+Min Period        n/a     RAMB36E1/CLKARDCLK  n/a            2.944         10.000      7.056                g_mem[0].u_mem/mem_reg_0/CLKARDCLK
+Low Pulse Width   Slow    FDCE/C              n/a            0.500         5.000       4.500                FSM_sequential_demo_state_reg[0]/C
+High Pulse Width  Slow    FDCE/C              n/a            0.500         5.000       4.500                FSM_sequential_demo_state_reg[0]/C
+
+
+
+---------------------------------------------------------------------------------------------------
+Path Group:  **async_default**
+From Clock:  sys_clk_pin
+  To Clock:  sys_clk_pin
+
+Setup :            0  Failing Endpoints,  Worst Slack        7.410ns,  Total Violation        0.000ns
+Hold  :           NA  Failing Endpoints,  Worst Slack           NA  ,  Total Violation           NA
+---------------------------------------------------------------------------------------------------
+
+
+Max Delay Paths
+--------------------------------------------------------------------------------------
+Slack (MET) :             7.410ns  (required time - arrival time)
+  Source:                 rst_n_reg_rep__4/C
+                            (rising edge-triggered cell FDCE clocked by sys_clk_pin  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_dir/rx_hdr_msg_reg[1]/PRE
+                            (recovery check against rising-edge clock sys_clk_pin  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             **async_default**
+  Path Type:              Recovery (Max at Slow Process Corner)
+  Requirement:            10.000ns  (sys_clk_pin rise@10.000ns - sys_clk_pin rise@0.000ns)
+  Data Path Delay:        2.145ns  (logic 0.813ns (37.902%)  route 1.332ns (62.098%))
+  Logic Levels:           1  (LUT1=1)
+  Clock Path Skew:        -0.049ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.924ns = ( 10.924 - 10.000 ) 
+    Source Clock Delay      (SCD):    0.973ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock sys_clk_pin rise edge)
+                                                      0.000     0.000 r  <hidden>
+    Y9                                                0.000     0.000 r  clk_100mhz
+                         net (fo=344837, unset)       0.973     0.973    clk_100mhz
+                         FDCE                                         r  rst_n_reg_rep__4/C
+  -------------------------------------------------------------------    -------------------
+                         FDCE (Prop_fdce_C_Q)         0.518     1.491 r  rst_n_reg_rep__4/Q
+                         net (fo=126, unplaced)       0.416     1.907    u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_l2/u_bank/way_data_reg[0][3][511]_0
+                         LUT1 (Prop_lut1_I0_O)        0.295     2.202 f  u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_l2/u_bank/hb_cnt[15]_i_2/O
+                         net (fo=123465, unplaced)    0.916     3.118    u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_dir/ent_busy_reg[2]_0
+                         FDPE                                         f  u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_dir/rx_hdr_msg_reg[1]/PRE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock sys_clk_pin rise edge)
+                                                     10.000    10.000 r  <hidden>
+    Y9                                                0.000    10.000 r  clk_100mhz
+                         net (fo=344837, unset)       0.924    10.924    u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_dir/clk_100mhz
+                         FDPE                                         r  u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_dir/rx_hdr_msg_reg[1]/C
+                         clock pessimism              0.000    10.924    <hidden>
+                         clock uncertainty           -0.035    10.889    <hidden>
+                         FDPE (Recov_fdpe_C_PRE)     -0.361    10.528    u_mesh/g_tile[0].g_cpu.u_cpu_tile/u_dir/rx_hdr_msg_reg[1]
+  -------------------------------------------------------------------
+                         required time                         10.528    <hidden>
+                         arrival time                          -3.118    <hidden>
+  -------------------------------------------------------------------
+                         slack                                  7.410    <hidden>
+
+
+
+
+
