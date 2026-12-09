@@ -1,0 +1,20 @@
+[options]
+mode bmc
+depth 64
+timeout 10800
+
+[engines]
+smtbmc boolector
+smtbmc z3
+smtbmc bitwuzla
+
+[script]
+read_slang --std 1800-2017 --single-unit tile_pkg.sv l1_mesi_ctrl.sv dir_ctrl.sv sva_l1_dir.sv fml_l1_dir.sv
+prep -top fml_l1_dir
+
+[files]
+../rtl/pkg/tile_pkg.sv
+../rtl/l1/l1_mesi_ctrl.sv
+../rtl/directory/dir_ctrl.sv
+../tb_rtl_evidence/sby_k64/sva_l1_dir.sv
+../tb_rtl_evidence/sby_k64/fml_l1_dir.sv
