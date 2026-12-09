@@ -321,7 +321,7 @@ module l1_mesi_ctrl import tile_pkg::*; (
     data_install = 1'b0;
 
     // ---- 1. proactive eviction (highest priority; F6/F7 race) ----
-    if (core_evict_valid && is_stable(state) && !vic_valid) begin
+    if (core_evict_valid && is_held(state) && !vic_valid) begin
       case (state)
         L1_M:    send(MSG_PUTM, addr_q, data_q, 1'b1, 1'b0);
         default: send(MSG_PUTS, addr_q, '0, 1'b0, 1'b0);   // E waits PUTACK, S does not
@@ -405,7 +405,7 @@ module l1_mesi_ctrl import tile_pkg::*; (
         // miss: allocate a way in the address's set (a free way, else the PLRU
         // victim). A victim is released first (B2); an E/M victim waits for the
         // PUTACK, so the miss request is deferred to the PUTACK row above.
-        if (!miss_free) begin
+        if (!miss_free && is_held(vic_st)) begin
           case (vic_st)
             L1_M:    send(MSG_PUTM, vic_ad, vic_dat, 1'b1, 1'b0);
             default: send(MSG_PUTS, vic_ad, '0, 1'b0, 1'b0);   // E waits PUTACK, S does not
