@@ -797,9 +797,9 @@ module dir_ctrl import tile_pkg::*; #(
                 phase_d      = 2'd0;
                 data_sent_d  = 1'b0;
                 if (h_msg == MSG_GETS)
-                  send(MSG_FWD_GETS, owner, dline, 1'b0, 1'b0);
+                  send(MSG_FWD_GETS, owner, dline, '0, 1'b0, 1'b0);
                 else
-                  send(MSG_FWD_GETM, owner, dline, 1'b0, 1'b0);
+                  send(MSG_FWD_GETM, owner, dline, '0, 1'b0, 1'b0);
               end else begin
                 pending_op_d = (h_msg == MSG_GETM) ? POP_GETM : POP_GETS;
                 req_tile_d   = h_src;
