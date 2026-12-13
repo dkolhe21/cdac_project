@@ -123,7 +123,10 @@ module l2_mem_adapter import tile_pkg::*; (
 
   wire q_wdata_ready   = !q_we[q_rd] || (q_wdata_vld_q && (q_wdata_rd_q == q_rd));
 
-  assign rem_req_valid = (state == S_IDLE) && !q_empty && q_wdata_ready;
+  // Keep one write-back slot for the victim of the access in flight: a full
+  // queue must stall the bank, never drop a dirty line.
+  assign rem_req_valid = (state == S_IDLE) && !q_empty && q_wdata_ready &&
+                         (wb_cnt < WBCW'(WBDEPTH-1));
   assign rem_req_addr  = q_addr[q_rd];
   assign rem_req_we    = q_we[q_rd];
   assign rem_req_dirty = q_dirty[q_rd];

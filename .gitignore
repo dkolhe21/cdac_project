@@ -1,4 +1,5 @@
 node_modules/
+tb/independent/sim_build/
 build/
 dist/
 coverage/

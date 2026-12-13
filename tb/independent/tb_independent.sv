@@ -1,0 +1,378 @@
+`timescale 1ns/1ps
+// tb_independent.sv - independent 2x2 coherence testbench.
+// Written from scratch (own stimulus, own golden scoreboard, own monitors).
+// Plusargs: +SEED=<n>  +OPS=<n>  +MODE=<bitmask>  +MEM_STRESS
+//   MODE bit0: directed basic   bit1: false sharing   bit2: all tiles one line
+//   MODE bit3: random traffic   bit4: reset in traffic bit5: memory-busy stress
+module tb_independent;
+  import tile_pkg::*;
+
+  logic clk = 1'b0;
+  always #5 clk = ~clk;
+  logic rst_n = 1'b0;
+
+  logic [3:0]                core_req_valid;
+  logic [3:0]                core_req_ready;
+  logic [3:0][1:0]           core_req_type;
+  logic [3:0]                core_req_is_write;
+  logic [3:0][31:0]          core_req_addr;
+  logic [3:0][511:0]         core_req_wdata;
+  logic [3:0]                core_evict_valid;
+  logic [3:0]                core_rsp_valid;
+  logic [3:0][511:0]         core_rsp_rdata;
+  logic [3:0]                core_rsp_hit;
+  logic [3:0]                core_rsp_ack;
+
+  logic [3:0]                mem_rd, mem_wr;
+  logic [3:0]                mem_ready;
+  logic [3:0][31:0]          mem_addr;
+  logic [3:0][511:0]         mem_wdata, mem_rdata;
+
+  logic [3:0][3:0]           ovf_l1, ovf_dir, ovf_nic, len_mismatch;
+  logic [3:0]                rx_oflow, nic_len_mismatch, nic_vc_mismatch;
+  logic [3:0][3:0][3:0]      nic_credit;
+  logic [3:0][4:0][3:0][3:0] router_credit;
+  logic [3:0][3:0]           mesi_state;
+  logic [3:0][2:0]           dir_state;
+  logic [3:0][1:0]           dir_owner;
+  logic [3:0][3:0]           dir_sharers;
+  logic [3:0]                dir_valid;
+  logic [3:0][3:0][3:0]      mesh_in_credit_ret;
+
+  mesh_top dut (.*);
+
+  // Backing memories.  mem_ready is driven by the testbench so the memory can
+  // be held busy (write-back queue stress).
+  logic mem_stall = 1'b0;
+  assign mem_ready = mem_stall ? 4'b0000 : 4'b1111;
+
+  for (genvar t = 0; t < TILE_COUNT; t++) begin : g_mem
+    fpga_mem #(.MEM_LINES(512)) u_mem (
+      .clk(clk), .rst_n(rst_n),
+      .mem_rd(mem_rd[t]), .mem_wr(mem_wr[t]), .mem_addr(mem_addr[t]),
+      .mem_wdata(mem_wdata[t]), .mem_rdata(mem_rdata[t]), .mem_ready()
+    );
+  end
+
+  // ---------------- golden scoreboard ----------------
+  // One entry per 64B line, only addresses below 32 KB are used.
+  logic [511:0] gold [0:511];
+  int n_reads = 0, n_writes = 0, n_flushes = 0;
+
+  function automatic int line_idx(input logic [31:0] a);
+    line_idx = int'(a[14:6]);
+  endfunction
+
+  task automatic check_health(input string where);
+    if (|ovf_l1 || |ovf_dir || |ovf_nic || |len_mismatch || |rx_oflow ||
+        |nic_len_mismatch || |nic_vc_mismatch)
+      $fatal(1, "[%s] protocol health fault: ovf_l1=%b ovf_dir=%b ovf_nic=%b len_mm=%b rx_ovf=%b nic_len=%b nic_vc=%b",
+             where, ovf_l1, ovf_dir, ovf_nic, len_mismatch, rx_oflow, nic_len_mismatch, nic_vc_mismatch);
+  endtask
+
+  // deterministic 32-bit LFSR
+  logic [31:0] rng = 32'hC0FF_EE01;
+  function automatic logic [31:0] rnd();
+    rnd = rng;
+    rng = {rng[30:0], rng[31] ^ rng[21] ^ rng[1] ^ rng[0]};
+  endfunction
+
+  int MAX_WAIT = 20000;
+  bit stall_en = 1'b0;
+
+  // ---------------- core transaction ----------------
+  // Holds req_valid until the response is observed, so a ready drop cannot
+  // lose the request (no testbench-induced losses).
+  task automatic op(input int t, input logic [1:0] typ, input bit isw,
+                    input logic [31:0] a, input logic [511:0] wd,
+                    output logic [511:0] rd, output bit hit);
+    int g;
+    int stall;
+    stall = stall_en ? int'(rnd()) % 4 : 0;
+    repeat (stall) @(negedge clk);
+    while (!core_req_ready[t]) @(negedge clk);
+    @(negedge clk);
+    core_req_valid[t]    = 1'b1;
+    core_req_type[t]     = typ;
+    core_req_is_write[t] = isw;
+    core_req_addr[t]     = a;
+    core_req_wdata[t]    = wd;
+    g = 0;
+    while (!core_rsp_valid[t]) begin
+      @(negedge clk);
+      if (++g > MAX_WAIT) begin
+        for (int q = 0; q < 4; q++)
+          $display("  T%0d mesi=%0d dir_state=%0d owner=%0d sharers=%04b valid=%0d",
+                   q, mesi_state[q], dir_state[q], dir_owner[q], dir_sharers[q], dir_valid[q]);
+        $fatal(1, "timeout rsp t=%0d addr=%08h type=%0d is_write=%b", t, a, typ, isw);
+      end
+    end
+    core_req_valid[t] = 1'b0;
+    rd  = core_rsp_rdata[t];
+    hit = core_rsp_hit[t];
+    if (!core_rsp_ack[t]) $fatal(1, "missing ack t=%0d addr=%08h", t, a);
+    @(negedge clk);
+  endtask
+
+  task automatic wr(input int t, input logic [31:0] a, input logic [63:0] w64);
+    logic [511:0] rd; bit hit; int i;
+    i = line_idx(a);
+    op(t, 2'd1, 1'b1, a, {8{w64}}, rd, hit);
+    gold[i] = {8{w64}};
+    n_writes++;
+    check_health($sformatf("wr t%0d %08h", t, a));
+  endtask
+
+  task automatic rd_expect(input int t, input logic [31:0] a);
+    logic [511:0] rd; bit hit; int i;
+    i = line_idx(a);
+    op(t, 2'd0, 1'b0, a, '0, rd, hit);
+    if (rd !== gold[i])
+      $fatal(1, "READ MISMATCH t=%0d addr=%08h got=%016h exp=%016h (hit=%b)",
+             t, a, rd[63:0], gold[i][63:0], hit);
+    n_reads++;
+    check_health($sformatf("rd t%0d %08h", t, a));
+  endtask
+
+  task automatic flush(input int t, input logic [31:0] a);
+    logic [511:0] rd; bit hit;
+    op(t, 2'd2, 1'b0, a, '0, rd, hit);
+    n_flushes++;
+    check_health($sformatf("flush t%0d %08h", t, a));
+  endtask
+
+  // =====================================================================
+  // Monitors
+  // =====================================================================
+  // Single-writer: scan every L1 way of every tile. A line may have at most
+  // one exclusive (E/M) holder, and no exclusive holder may coexist with a
+  // shared copy.
+  int excl_owner [logic [31:0]];
+  int shared_cnt [logic [31:0]];
+
+`define SW_SCAN(T) \
+  for (int s = 0; s < L1_SETS; s++) begin \
+    for (int w = 0; w < L1_WAYS; w++) begin \
+      if (dut.g_tile[T].u_cpu_tile.u_l1.way_valid[s][w]) begin \
+        st = dut.g_tile[T].u_cpu_tile.u_l1.way_state[s][w]; \
+        ln = {dut.g_tile[T].u_cpu_tile.u_l1.way_tag[s][w], s[L1_SET_W-1:0], {OFFSET_W{1'b0}}}; \
+        if (st == L1_E || st == L1_M) begin \
+          if (excl_owner.exists(ln) && excl_owner[ln] != T) \
+            $fatal(1, "SINGLE-WRITER violated: line %08h owned by T%0d and T%0d", ln, excl_owner[ln], T); \
+          if (shared_cnt.exists(ln) && shared_cnt[ln] > 0) \
+            $fatal(1, "SINGLE-WRITER violated: line %08h exclusive in T%0d with %0d shared copies", ln, T, shared_cnt[ln]); \
+          excl_owner[ln] = T; \
+        end else if (st == L1_S) begin \
+          if (excl_owner.exists(ln)) \
+            $fatal(1, "SINGLE-WRITER violated: line %08h shared in T%0d while exclusive in T%0d", ln, T, excl_owner[ln]); \
+          shared_cnt[ln] = shared_cnt.exists(ln) ? shared_cnt[ln] + 1 : 1; \
+        end \
+      end \
+    end \
+  end
+
+  l1_state_t st;
+  logic [31:0] ln;
+  int bp_max = 0;
+
+  always @(posedge clk) begin
+    if (rst_n) begin
+      excl_owner.delete();
+      shared_cnt.delete();
+      `SW_SCAN(0)
+      `SW_SCAN(1)
+      `SW_SCAN(2)
+      `SW_SCAN(3)
+      // No dropped messages: directory TX overflow, L2 adapter overflow
+`define CHK_OVF(T) \
+      if (dut.g_tile[T].u_cpu_tile.u_dir.tx_oflow_o) \
+        $fatal(1, "MESSAGE DROPPED: dir TX overflow at tile %0d", T); \
+      if (dut.g_tile[T].u_cpu_tile.u_adp.ovf) \
+        $fatal(1, "MESSAGE DROPPED: L2 adapter overflow at tile %0d", T); \
+      if (int'(dut.g_tile[T].u_cpu_tile.u_dir.bank_pending) > bp_max) \
+        bp_max = int'(dut.g_tile[T].u_cpu_tile.u_dir.bank_pending); \
+      if (dut.g_tile[T].u_cpu_tile.u_dir.bank_pending >= 4'd15) \
+        $fatal(1, "BANK SCOREBOARD overflow at tile %0d", T);
+      `CHK_OVF(0)
+      `CHK_OVF(1)
+      `CHK_OVF(2)
+      `CHK_OVF(3)
+    end
+  end
+
+  // memory-busy background stress
+  bit mem_stress = 1'b0;
+  bit mem_hold   = 1'b0;
+  always @(posedge clk) begin
+    if (mem_hold) begin
+      mem_stall <= 1'b1;
+    end else if (mem_stress) begin
+      mem_stall <= 1'b1;
+      repeat (30) @(posedge clk);
+      mem_stall <= 1'b0;
+      repeat (120) @(posedge clk);
+    end
+  end
+
+  // =====================================================================
+  // Stimulus
+  // =====================================================================
+  int seed_arg = 1, ops_arg = 600, mode_arg = 32'h3F;
+
+  initial begin
+    core_req_valid   = '0; core_req_type = '0; core_req_is_write = '0;
+    core_req_addr    = '0; core_req_wdata = '0; core_evict_valid = '0;
+    for (int i = 0; i < 512; i++) gold[i] = '0;
+    void'($value$plusargs("SEED=%d", seed_arg));
+    void'($value$plusargs("OPS=%d", ops_arg));
+    void'($value$plusargs("MODE=%d", mode_arg));
+    rng = 32'(seed_arg) * 32'h9E37_79B9 + 32'hC0FF_EE01;
+    if ($test$plusargs("MEM_STRESS")) mem_stress = 1'b1;
+
+    repeat (5) @(posedge clk);
+    rst_n = 1'b1;
+    repeat (3) @(posedge clk);
+
+    // bit0 - directed basics
+    if (mode_arg[0]) begin
+      // all four home tiles: write on one tile, read on the others
+      for (int h = 0; h < 4; h++) begin
+        wr((h + 1) % 4, 32'(h << 11) + 32'h0040, 64'hA000_0000_0000_0000 | 64'(h));
+        rd_expect((h + 2) % 4, 32'(h << 11) + 32'h0040);
+        rd_expect((h + 3) % 4, 32'(h << 11) + 32'h0040);
+      end
+      // dirty owner -> forward to readers -> invalidation on writer
+      wr(0, 32'h0000_0080, 64'h1111_2222_3333_4444);
+      rd_expect(1, 32'h0000_0080);
+      rd_expect(2, 32'h0000_0080);
+      rd_expect(3, 32'h0000_0080);
+      wr(3, 32'h0000_0080, 64'h5555_6666_7777_8888);
+      rd_expect(0, 32'h0000_0080);
+      rd_expect(1, 32'h0000_0080);
+      rd_expect(2, 32'h0000_0080);
+      // L1 set-conflict evictions
+      for (int k = 0; k < 8; k++)
+        wr(0, 32'((k * 8) << 8), 64'hE000_0000_0000_0000 | 64'(k));
+      for (int k = 0; k < 8; k++)
+        rd_expect(1, 32'((k * 8) << 8));
+      // L2 victim evictions (40 lines in home 0, bank has 32)
+      for (int k = 0; k < 40; k++)
+        wr(k % 4, 32'(k << 6), 64'hD000_0000_0000_0000 | 64'(k));
+      for (int k = 0; k < 40; k++)
+        rd_expect((k + 2) % 4, 32'(k << 6));
+      // flush
+      wr(2, 32'h0000_0C00, 64'hF00D_F00D_F00D_F00D);
+      flush(2, 32'h0000_0C00);
+      rd_expect(3, 32'h0000_0C00);
+    end
+
+    // bit1 - false sharing: different lines, same L1 set / same L2 set
+    if (mode_arg[1]) begin
+      // 0x40 and 0x840: same L1 set (1) and same L2 set (0), different home
+      wr(0, 32'h0000_0040, 64'hF5F5_0000_0000_0001);
+      wr(1, 32'h0000_0840, 64'hF5F5_0000_0000_0002);
+      for (int i = 0; i < 6; i++) begin
+        wr(0, 32'h0000_0040, 64'hF5F5_0000_0000_0001 | 64'(i));
+        wr(1, 32'h0000_0840, 64'hF5F5_0000_0000_0002 | 64'(i));
+      end
+      rd_expect(2, 32'h0000_0040);
+      rd_expect(3, 32'h0000_0840);
+      // 0x40 and 0x440: same L1 set, same home, different L2 set
+      wr(2, 32'h0000_0440, 64'hF5F5_0000_0000_0003);
+      for (int i = 0; i < 4; i++) begin
+        wr(0, 32'h0000_0040, 64'hF5F5_0000_0000_0001 | 64'(i));
+        wr(2, 32'h0000_0440, 64'hF5F5_0000_0000_0003 | 64'(i));
+      end
+      rd_expect(1, 32'h0000_0040);
+      rd_expect(3, 32'h0000_0440);
+    end
+
+    // bit2 - all tiles hammer one address
+    if (mode_arg[2]) begin
+      for (int i = 0; i < 8; i++)
+        wr(i % 4, 32'h0000_0100, 64'hC0DE_0000_0000_0000 | 64'(i));
+      for (int t = 0; t < 4; t++)
+        rd_expect(t, 32'h0000_0100);
+    end
+
+    // bit3 - random mixed traffic
+    if (mode_arg[3]) begin
+      stall_en = 1'b1;
+      for (int i = 0; i < ops_arg; i++) begin
+        int t; int l; logic [31:0] a; logic [31:0] r;
+        r = rnd();
+        t = int'(r[1:0]);
+        l = int'(r[8:2]) % 128;
+        a = 32'(l << 6);
+        if (r[15:14] == 2'b11)      flush(t, a);
+        else if (r[15])            wr(t, a, {r[31:0], 32'(i)});
+        else                       rd_expect(t, a);
+      end
+      stall_en = 1'b0;
+    end
+
+    // bit5 - memory busy stress (write-back queue)
+    // All 128 lines are homed at tile 0 and collide in its 32-line L2 bank,
+    // while the memory is held busy, so dirty victims fill the write-back queue.
+    if (mode_arg[5]) begin
+      mem_stress = 1'b1;
+      for (int k = 0; k < 128; k++)
+        wr(k % 4, 32'((k / 32) * 32'h2000) + 32'((k % 32) << 6), 64'hB00B_0000_0000_0000 | 64'(k));
+      for (int k = 0; k < 128; k++)
+        rd_expect((k + 1) % 4, 32'((k / 32) * 32'h2000) + 32'((k % 32) << 6));
+      // Hold memory busy continuously and flush dirty lines that force L2
+      // victim write-backs: the write-back queue must backpressure, not drop.
+      mem_hold = 1'b1;
+      repeat (5) @(posedge clk);
+      for (int k = 0; k < 8; k++)
+        flush(k % 4, 32'((k / 32) * 32'h2000) + 32'((k % 32) << 6));
+      // Four tiles miss into the same bank at once: four victim write-backs
+      // with no drain while memory is held.
+      stall_en = 1'b0;
+      fork
+        wr(0, 32'h0000_0000, 64'h7700_0000_0000_0000);
+        wr(1, 32'h0000_0040, 64'h7700_0000_0000_0001);
+        wr(2, 32'h0000_0080, 64'h7700_0000_0000_0002);
+        wr(3, 32'h0000_00C0, 64'h7700_0000_0000_0003);
+      join_none
+      repeat (100) @(posedge clk);
+      mem_hold = 1'b0;
+      wait fork;
+      repeat (300) @(posedge clk);
+      for (int k = 0; k < 8; k++)
+        rd_expect((k + 3) % 4, 32'((k / 32) * 32'h2000) + 32'((k % 32) << 6));
+      mem_stress = 1'b0;
+      repeat (200) @(posedge clk);
+    end
+
+    // bit4 - reset in traffic, run last (reset discards dirty state)
+    if (mode_arg[4]) begin
+      @(negedge clk);
+      while (!core_req_ready[0]) @(negedge clk);
+      core_req_valid[0] = 1'b1; core_req_type[0] = 2'd1; core_req_is_write[0] = 1'b1;
+      core_req_addr[0] = 32'h0000_2000; core_req_wdata[0] = {8{64'hDEAD_0000_0000_0000}};
+      repeat (2) @(negedge clk);
+      rst_n = 1'b0;
+      core_req_valid[0] = 1'b0;
+      repeat (4) @(negedge clk);
+      rst_n = 1'b1;
+      repeat (8) @(negedge clk);
+      // after reset the system must still function
+      for (int i = 0; i < 512; i++) gold[i] = '0;
+      wr(0, 32'h0000_2100, 64'h600D_0000_0000_0001);
+      rd_expect(1, 32'h0000_2100);
+      rd_expect(2, 32'h0000_2100);
+    end
+
+    // final sweep (skipped after the reset phase only if reset discarded data)
+    if (!mode_arg[4]) begin
+      for (int l = 0; l < 128; l++)
+        rd_expect(int'(l) % 4, 32'(l << 6));
+    end
+
+    check_health("final");
+    $display("INDEPENDENT_TB PASSED: reads=%0d writes=%0d flushes=%0d seed=%0d bank_pending_max=%0d",
+             n_reads, n_writes, n_flushes, seed_arg, bp_max);
+    $finish;
+  end
+endmodule

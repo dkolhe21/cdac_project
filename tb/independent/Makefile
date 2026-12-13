@@ -1,0 +1,59 @@
+# tb/independent/Makefile - independent 2x2 coherence testbench
+# Usage:
+#   make            # one run, SEED=1, 600 random ops, all phases
+#   make SEED=7 OPS=2000
+#   make seeds N=100
+#   make MODE=1     # bitmask of phases (1 basic, 2 false sharing, 4 one line,
+#                   #   8 random, 16 reset-in-traffic, 32 memory-busy)
+# Requires Verilator (the repo RTL does not elaborate on Icarus 13).
+SHELL    := /bin/bash
+ROOT     := $(abspath ../..)
+BUILD    := $(ROOT)/tb/independent/sim_build
+SEED     ?= 1
+OPS      ?= 600
+MODE     ?= 63
+EXTRA    ?=
+N        ?= 100
+
+RTL := \
+	$(ROOT)/rtl/pkg/tile_pkg.sv \
+	$(ROOT)/rtl/prim/reset_sync.sv \
+	$(ROOT)/rtl/core/core_proc.sv \
+	$(ROOT)/rtl/l2/l2_bank.sv \
+	$(ROOT)/rtl/l2/l2_ctrl.sv \
+	$(ROOT)/rtl/l2/l2_mem_adapter.sv \
+	$(ROOT)/rtl/l1/l1_mesi_ctrl.sv \
+	$(ROOT)/rtl/directory/dir_ctrl.sv \
+	$(ROOT)/rtl/tile/home_decode.sv \
+	$(ROOT)/rtl/tile/intra_tile_mux.sv \
+	$(ROOT)/rtl/nic/nic.sv \
+	$(ROOT)/rtl/router/router.sv \
+	$(ROOT)/rtl/tile/cpu_tile.sv \
+	$(ROOT)/rtl/mesh/fpga_mem.sv \
+	$(ROOT)/rtl/mesh/mesh_top.sv
+
+VL := verilator --binary --timing -j 0 -DIVERILOG -Wno-fatal --public-flat-rw
+
+.PHONY: all run build seeds clean
+
+all: run
+
+build: tb_independent.sv
+	$(VL) --top-module tb_independent -Mdir $(BUILD) -o sim_independent $(RTL) tb_independent.sv
+
+run: build
+	$(BUILD)/sim_independent +SEED=$(SEED) +OPS=$(OPS) +MODE=$(MODE) $(EXTRA)
+
+seeds: build
+	@fail=0; pass=0; \
+	for s in $$(seq 1 $(N)); do \
+	  if $(BUILD)/sim_independent +SEED=$$s +OPS=$(OPS) +MODE=$(MODE) $(EXTRA) > /tmp/indep_$$s.log 2>&1; then \
+	    pass=$$((pass+1)); \
+	  else \
+	    fail=$$((fail+1)); echo "SEED $$s FAILED"; grep -E "MISMATCH|timeout|violated|DROPPED|health" /tmp/indep_$$s.log | head -2; \
+	  fi; \
+	done; \
+	echo "SEEDS: pass=$$pass fail=$$fail of $(N)"; exit $$fail
+
+clean:
+	rm -rf $(BUILD)
