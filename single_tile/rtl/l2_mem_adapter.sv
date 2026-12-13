@@ -35,6 +35,7 @@ module l2_mem_adapter import tile_pkg::*; (
   input  logic                     victim_valid,
   input  logic                     victim_dirty,
   input  logic [L2_ADDR_TAG_W-1:0] victim_tag,
+  input  logic [ADDR_W-1:0]        victim_addr,
   input  logic [LINE_BITS-1:0]     victim_data,
   output logic                     mem_rd,
   output logic                     mem_wr,
@@ -94,19 +95,8 @@ module l2_mem_adapter import tile_pkg::*; (
   wire rem_accept = rem_req_valid && rem_req_ready;
   wire tap_accept = tap_req_valid && tap_req_ready;
 
-  function automatic logic [ADDR_W-1:0] victim_addr_of(
-    input logic [L2_ADDR_TAG_W-1:0] vtag,
-    input logic [ADDR_W-1:0]        ctx
-  );
-    logic _unused_ctx;
-    _unused_ctx = |ctx[31:L2_SET_HI+1] | |ctx[L2_SET_LO-1:0];
-    victim_addr_of = {vtag[L2_ADDR_TAG_W-1:L1_SET_W],
-                      ctx[L2_SET_HI:L2_SET_LO],
-                      vtag[L1_SET_W-1:0],
-                      {OFFSET_W{1'b0}}};
-  endfunction
 
-  wire [ADDR_W-1:0] victim_addr = victim_addr_of(victim_tag, bank_accept_addr);
+
 
   logic                 wb_push;
   logic [ADDR_W-1:0]    wb_push_addr;

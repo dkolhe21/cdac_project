@@ -391,6 +391,12 @@ module l1_mesi_ctrl import tile_pkg::*; (
           else if (rx_other && rx_st == L1_M)
             send(MSG_PUTM, rx_addr, rx_way_data, 1'b1, 1'b0);
           send(MSG_INVACK, rx_addr, '0, 1'b0, 1'b0);
+          // The INV also retires a deferred conflict victim: the release has
+          // already been sent, so re-issue the miss instead of waiting forever.
+          if (evict_pend && rx_addr == vic_addr) begin
+            if (state == L1_IM_D) send(MSG_GETM, addr_q, '0, 1'b0, 1'b0);
+            else                  send(MSG_GETS, addr_q, '0, 1'b0, 1'b0);
+          end
         end
         MSG_PUTACK: begin
           if (evict_pend && rx_addr == vic_addr &&
@@ -706,6 +712,7 @@ module l1_mesi_ctrl import tile_pkg::*; (
               way_valid[rx_set][rx_way] <= 1'b0;
               way_dirty[rx_set][rx_way] <= 1'b0;
             end
+            if (evict_pend && rx_addr == vic_addr) evict_pend <= 1'b0;
           end
 
           MSG_PUTACK: begin

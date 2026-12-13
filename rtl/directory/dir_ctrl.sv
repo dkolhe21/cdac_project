@@ -103,6 +103,11 @@ module dir_ctrl import tile_pkg::*; #(
   logic                  v_inv_sent, v_inv_sent_d;
   logic                  line_dirty, line_dirty_d;
 
+  // Bank request/response scoreboard: the bank port has no transaction tag, so
+  // a read may only consume the response when it is the last one outstanding.
+  logic [2:0]            bank_pending;
+  wire                   bank_rsp_last = bank_rsp_valid && (bank_pending == 3'd1);
+
   // TX engine
   msg_type_t             txq_msg  [TX_DEPTH];
   logic [TILE_ID_W-1:0]  txq_dst  [TX_DEPTH];
@@ -420,7 +425,7 @@ module dir_ctrl import tile_pkg::*; #(
         bank_req_addr   = dline;
         bank_req_source = SRC_REMOTE;
         phase_d         = 2'd1;
-      end else if (bank_rsp_valid) begin
+      end else if (bank_rsp_last) begin
         send(MSG_DATA, req_tile, dline, 1'b0, (pending_op == POP_GETM));
         iss_data_is_bank = 1'b1;
         if (state == DIR_S) sharers_d = sharers | (TILE_COUNT'(1) << req_tile);
@@ -498,7 +503,7 @@ module dir_ctrl import tile_pkg::*; #(
             bank_req_addr   = v_addr;
             bank_req_source = SRC_REMOTE;
             phase_d         = 2'd1;
-          end else if (bank_rsp_valid) begin
+          end else if (bank_rsp_last) begin
             valid_d      = 1'b0;
             line_dirty_d = 1'b0;
             state_d      = DIR_MEM_WAIT;
@@ -520,7 +525,7 @@ module dir_ctrl import tile_pkg::*; #(
         bank_req_addr   = dline;
         bank_req_source = SRC_REMOTE;
         phase_d         = 2'd1;
-      end else if (phase == 2'd1 && bank_rsp_valid) begin
+      end else if (phase == 2'd1 && bank_rsp_last) begin
         send(MSG_DATA, req_tile, dline, 1'b0, 1'b1);
         iss_data_is_bank = 1'b1;
         valid_d     = 1'b1;
@@ -541,10 +546,16 @@ module dir_ctrl import tile_pkg::*; #(
         send(MSG_INV, low_tile(inv_mask), dline, 1'b0, 1'b0);
         inv_mask_d = inv_mask & (inv_mask - TILE_COUNT'(1));
       end
-      if (rx_item_ready) begin
-        if (h_msg == MSG_INVACK || h_msg == MSG_PUTS) begin
+      if (rx_item_ready && h_addr == dline) begin
+        if (h_msg == MSG_INVACK) begin
           pop       = 1'b1;
           sharers_d = sharers & ~(TILE_COUNT'(1) << h_src);
+        end else if (h_msg == MSG_PUTS) begin
+          // Concurrent replacement eviction: the L1 that sent PUTS from E is
+          // waiting for PUTACK before re-issuing its deferred miss.
+          pop       = 1'b1;
+          sharers_d = sharers & ~(TILE_COUNT'(1) << h_src);
+          send(MSG_PUTACK, h_src, h_addr, 1'b0, 1'b0);
         end else if (h_msg == MSG_PUTM) begin
           pop = 1'b1;
         end else if (h_msg == MSG_UNBLOCK && h_src == req_tile && data_sent) begin
@@ -562,7 +573,7 @@ module dir_ctrl import tile_pkg::*; #(
           bank_req_addr   = dline;
           bank_req_source = SRC_REMOTE;
           phase_d         = 2'd1;
-        end else if (bank_rsp_valid) begin
+        end else if (bank_rsp_last) begin
           send(MSG_DATA, req_tile, dline, 1'b0, 1'b1);
           iss_data_is_bank = 1'b1;
           data_sent_d = 1'b1;
@@ -570,13 +581,13 @@ module dir_ctrl import tile_pkg::*; #(
         end
       end
     end else if (state == DIR_FWD_WAIT) begin
-      if (phase == 2'd1 && bank_rsp_valid && !data_sent) begin
+      if (phase == 2'd1 && bank_rsp_last && !data_sent) begin
         send(MSG_DATA, req_tile, dline, 1'b0, (pending_op == POP_GETM));
         iss_data_is_bank = 1'b1;
         data_sent_d = 1'b1;
         phase_d     = 2'd0;
       end
-      if (rx_item_ready) begin
+      if (rx_item_ready && h_addr == dline) begin
         if (h_msg == MSG_DATAFWD) begin
           pop = 1'b1;
           if (dfw_guard_valid && dfw_guard_addr == h_addr && dfw_guard_src_mask[h_src]) begin
@@ -934,6 +945,7 @@ module dir_ctrl import tile_pkg::*; #(
       dfw_guard_src_mask <= '0;
       rx_bram_vld_q      <= 1'b0;
       rx_bram_slot_q     <= 4'd0;
+      bank_pending <= '0;
       tx_wr <= '0; tx_rd <= '0; tx_cnt <= '0;
       tx_busy <= 1'b0; tx_flt <= '0; tx_len <= '0;
       tx_cur_msg <= MSG_RSVD0; tx_cur_dst <= '0; tx_cur_addr <= '0;
@@ -1023,6 +1035,7 @@ module dir_ctrl import tile_pkg::*; #(
         end
         tx_wr <= tx_wr + iss_n;
       end
+      bank_pending <= bank_pending + (bank_req_valid ? 3'd1 : 3'd0) - (bank_rsp_valid ? 3'd1 : 3'd0);
       if (tx_pop) tx_rd <= tx_rd + 2'd1;
       tx_cnt <= tx_cnt + (tx_push_ok ? {1'b0, iss_n} : 3'd0) - (tx_pop ? 3'd1 : 3'd0);
       if (iss_n != 2'd0 && !tx_push_ok) tx_oflow_o <= 1'b1;

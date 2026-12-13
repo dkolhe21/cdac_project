@@ -336,6 +336,7 @@ module cpu_tile import tile_pkg::*; #(
   logic [LINE_BITS-1:0]     l2_tap_req_wdata;
   logic                     l2_victim_valid, l2_victim_dirty;
   logic [L2_ADDR_TAG_W-1:0] l2_victim_tag;
+  logic [ADDR_W-1:0]        l2_victim_addr;
   logic [LINE_BITS-1:0]     l2_victim_data;
 
   l2_ctrl u_l2 (
@@ -376,6 +377,7 @@ module cpu_tile import tile_pkg::*; #(
     .victim_valid   (l2_victim_valid),
     .victim_dirty   (l2_victim_dirty),
     .victim_tag     (l2_victim_tag),
+    .victim_addr    (l2_victim_addr),
     .victim_data    (l2_victim_data)
   );
 
@@ -411,6 +413,7 @@ module cpu_tile import tile_pkg::*; #(
     .victim_valid     (l2_victim_valid),
     .victim_dirty     (l2_victim_dirty),
     .victim_tag       (l2_victim_tag),
+    .victim_addr      (l2_victim_addr),
     .victim_data      (l2_victim_data),
     .mem_rd           (mem_rd),
     .mem_wr           (mem_wr),

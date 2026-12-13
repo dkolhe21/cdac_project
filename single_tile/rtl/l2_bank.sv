@@ -19,6 +19,7 @@ module l2_bank import tile_pkg::*; (
   output logic [LINE_BITS-1:0]      victim_data,
   output logic                      victim_dirty,
   output logic [L2_ADDR_TAG_W-1:0]  victim_tag,
+  output logic [ADDR_W-1:0]          victim_addr,
   output logic                      victim_valid
 );
   localparam int WAY_W   = $clog2(L2_WAYS);
@@ -144,6 +145,8 @@ module l2_bank import tile_pkg::*; (
             victim_valid <= 1'b1;
             victim_dirty <= way_dirty[req_set][wr_way];
             victim_tag   <= way_tag[req_set][wr_way];
+            victim_addr  <= {way_tag[req_set][wr_way][TAG_W-1:L1_SET_W], req_set,
+                             way_tag[req_set][wr_way][L1_SET_W-1:0], {OFFSET_W{1'b0}}};
           end else begin
             victim_valid <= 1'b0;
             victim_dirty <= 1'b0;
@@ -155,6 +158,9 @@ module l2_bank import tile_pkg::*; (
           victim_dirty <= 1'b0;
           victim_tag   <= '0;
         end
+      end else begin
+        // One-cycle victim pulse; the adapter must consume it immediately.
+        victim_valid <= 1'b0;
       end
     end
   end

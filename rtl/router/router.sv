@@ -189,8 +189,11 @@ module router import tile_pkg::*; #(
 
   // Direct Switch + Wormhole Link Arbitration (VC priority + aging + RR port fairness)
   always_comb begin : comb_arb
-    int o, k, j, p, pp, v, best_v;
+    int o, k, j, p, pp, v, best_v, best_age;
     logic port_found, vc_found, qual, elig;
+
+    port_found = 1'b0; vc_found = 1'b0; qual = 1'b0; elig = 1'b0;
+    pp = 0; best_v = 0; best_age = 0;
 
     for (o = 0; o < NUM_PORTS; o++) begin
       out_slot_free[o] = PORT_MASK[o] && (!out_vld_q[o] || out_ready[o]);
@@ -222,15 +225,20 @@ module router import tile_pkg::*; #(
                   qual = 1'b1;
               end
 
+              // Ruling B1: fixed class priority, but the oldest aged VC wins the escape.
               vc_found = 1'b0;
               best_v   = 0;
+              best_age = 0;
               for (j = 0; j < NUM_VCS; j++) begin
                 v    = int'(VC_PRIO_ORD[2*j +: 2]);
                 elig = (in_cnt[pp][v] != '0) && !pkt_vld[pp][v] &&
                        (eff_route[pp][v] == o[ROUTE_W-1:0]);
-                if (!vc_found && elig && (!qual || (age[pp][v] >= AGE_W'(AGE_THRESH)))) begin
-                  vc_found = 1'b1;
-                  best_v   = v;
+                if (elig && (!qual || (age[pp][v] >= AGE_W'(AGE_THRESH)))) begin
+                  if (!vc_found || (qual && int'(age[pp][v]) > best_age)) begin
+                    vc_found = 1'b1;
+                    best_v   = v;
+                    best_age = int'(age[pp][v]);
+                  end
                 end
               end
 

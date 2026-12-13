@@ -161,8 +161,11 @@ module router import tile_pkg::*; (
   end
 
   always_comb begin : comb_sa
-    int o, k, j, pp, v, best;
+    int o, k, j, pp, v, best, best_age;
     logic port_found, vc_found, qual;
+
+    port_found = 1'b0; vc_found = 1'b0; qual = 1'b0;
+    pp = 0; best = 0; best_age = 0;
 
     for (o = 0; o < NUM_PORTS; o++)
       for (int p = 0; p < NUM_PORTS; p++)
@@ -185,11 +188,15 @@ module router import tile_pkg::*; (
           if (sa_elig[o][pp][v] && (age[pp][v] >= AGE_W'(AGE_THRESH))) qual = 1'b1;
         vc_found = 1'b0;
         best     = 0;
+        best_age = 0;
         for (j = 0; j < NUM_VCS; j++) begin
           v = int'(VC_PRIO_ORD[2*j +: 2]);
-          if (!vc_found && sa_elig[o][pp][v] && (!qual || (age[pp][v] >= AGE_W'(AGE_THRESH)))) begin
-            vc_found = 1'b1;
-            best     = v;
+          if (sa_elig[o][pp][v] && (!qual || (age[pp][v] >= AGE_W'(AGE_THRESH)))) begin
+            if (!vc_found || (qual && int'(age[pp][v]) > best_age)) begin
+              vc_found = 1'b1;
+              best     = v;
+              best_age = int'(age[pp][v]);
+            end
           end
         end
         if (!port_found && vc_found) begin
