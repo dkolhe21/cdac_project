@@ -34,12 +34,20 @@ RTL := \
 
 VL := verilator --binary --timing -j 0 -DIVERILOG -Wno-fatal --public-flat-rw
 
-.PHONY: all run build seeds clean
+.PHONY: all run build seeds router_age mux_prio clean
 
 all: run
 
 build: tb_independent.sv
 	$(VL) --top-module tb_independent -Mdir $(BUILD) -o sim_independent $(RTL) tb_independent.sv
+
+router_age:
+	$(VL) --top-module tb_router_age -Mdir $(BUILD)_ra -o sim_ra $(ROOT)/rtl/pkg/tile_pkg.sv $(ROOT)/rtl/router/router.sv tb_router_age.sv
+	$(BUILD)_ra/sim_ra
+
+mux_prio:
+	$(VL) --top-module tb_mux_prio -Mdir $(BUILD)_mp -o sim_mp $(ROOT)/rtl/pkg/tile_pkg.sv $(ROOT)/rtl/tile/home_decode.sv $(ROOT)/rtl/tile/intra_tile_mux.sv tb_mux_prio.sv
+	$(BUILD)_mp/sim_mp
 
 run: build
 	$(BUILD)/sim_independent +SEED=$(SEED) +OPS=$(OPS) +MODE=$(MODE) $(EXTRA)
@@ -56,4 +64,4 @@ seeds: build
 	echo "SEEDS: pass=$$pass fail=$$fail of $(N)"; exit $$fail
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) $(BUILD)_ra $(BUILD)_mp
