@@ -109,16 +109,12 @@ module dir_ctrl import tile_pkg::*; #(
 
   // Bank response scoreboard: untagged bank port, so a read may only consume
   // the response when it is the last one outstanding.
+  logic [1:0]            iss_n; // declared before retry_cycle uses it
   logic [3:0]            bank_pending;
   logic                  bank_rsp_used;
   // Responses return in order and each carries its request type.  Only read
   // data is ever needed by the FSM; write acks and unneeded reads are retired.
   wire                   bank_rsp_rd   = bank_rsp_valid && !bank_rsp_is_write;
-  wire                   retry_cycle   = (iss_n != 2'd0) && !({1'b0,iss_n} <= tx_free);
-  // Hold a needed read response until its send fits in the TX queue.
-  assign bank_rsp_ready = bank_rsp_valid &&
-                          (bank_rsp_is_write || !bank_rsp_used ||
-                           (!retry_cycle && (tx_push_ok || (iss_n == 2'd0))));
 
   // TX engine
   msg_type_t             txq_msg  [TX_DEPTH];
@@ -138,6 +134,20 @@ module dir_ctrl import tile_pkg::*; #(
   logic [TILE_ID_W-1:0]  tx_cur_dst;
   logic [ADDR_W-1:0]     tx_cur_addr;
   logic [LINE_BITS-1:0]  tx_cur_data;
+
+  // TX capacity & retire
+  logic [2:0] tx_free;
+  logic       tx_push_ok;
+  logic       tx_pop;
+
+  assign tx_pop     = tx_busy && ({2'b00, tx_flt} == (tx_len - 6'd1));
+  assign tx_free    = 3'(TX_DEPTH) - tx_cnt + (tx_pop ? 3'd1 : 3'd0);
+  assign tx_push_ok = (iss_n != 2'd0) && ({1'b0, iss_n} <= tx_free);
+  wire                   retry_cycle   = (iss_n != 2'd0) && !({1'b0,iss_n} <= tx_free);
+  // Hold a needed read response until its send fits in the TX queue.
+  assign bank_rsp_ready = bank_rsp_valid &&
+                          (bank_rsp_is_write || !bank_rsp_used ||
+                           (!retry_cycle && (tx_push_ok || (iss_n == 2'd0))));
   logic                  tx_cur_we, tx_cur_excl;
 
   msg_type_t             iss0_msg,  iss1_msg;
@@ -145,7 +155,6 @@ module dir_ctrl import tile_pkg::*; #(
   logic [ADDR_W-1:0]     iss0_addr, iss1_addr;
   logic [LINE_BITS-1:0]  iss0_data, iss1_data;
   logic                  iss0_we, iss1_we, iss0_excl, iss1_excl;
-  logic [1:0]            iss_n;
 
   // Per-VC RX mailboxes (16x512 rxq_data stored in Block RAM)
   msg_type_t             rxq_msg  [4][RXQ_DEPTH];
@@ -932,14 +941,6 @@ module dir_ctrl import tile_pkg::*; #(
     end
   end
 
-  // TX capacity & retire
-  logic [2:0] tx_free;
-  logic       tx_push_ok;
-  logic       tx_pop;
-
-  assign tx_pop     = tx_busy && ({2'b00, tx_flt} == (tx_len - 6'd1));
-  assign tx_free    = 3'(TX_DEPTH) - tx_cnt + (tx_pop ? 3'd1 : 3'd0);
-  assign tx_push_ok = (iss_n != 2'd0) && ({1'b0, iss_n} <= tx_free);
 
   // Single-write-port control for txq_data
   wire iss0_has_data = (msg_to_len(iss0_msg) > 6'd1);
