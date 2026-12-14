@@ -7,3 +7,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+.Xil/
+build_zedboard/
+clockInfo.txt
