@@ -34,7 +34,7 @@ RTL := \
 
 VL := verilator --binary --timing -j 0 -DIVERILOG -Wno-fatal --public-flat-rw
 
-.PHONY: all run build seeds router_age mux_prio dir_unit l1_victim wb_guard clean
+.PHONY: all run build seeds router_age mux_prio dir_unit l1_victim wb_guard reset_leds clean
 
 all: run
 
@@ -75,5 +75,9 @@ wb_guard:
 	$(VL) --top-module tb_wb_guard -Mdir $(BUILD)_wg -o sim_wg $(ROOT)/rtl/pkg/tile_pkg.sv $(ROOT)/rtl/l2/l2_mem_adapter.sv tb_wb_guard.sv
 	$(BUILD)_wg/sim_wg
 
+reset_leds:
+	$(VL) --top-module tb_reset_leds -Mdir $(BUILD)_rl -o sim_rl $(RTL) $(ROOT)/rtl/mesh/fpga_top.sv tb_reset_leds.sv
+	$(BUILD)_rl/sim_rl
+
 clean:
-	rm -rf $(BUILD) $(BUILD)_ra $(BUILD)_mp $(BUILD)_du $(BUILD)_lv $(BUILD)_wg
+	rm -rf $(BUILD) $(BUILD)_ra $(BUILD)_mp $(BUILD)_du $(BUILD)_lv $(BUILD)_wg $(BUILD)_rl
