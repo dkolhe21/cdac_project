@@ -34,7 +34,7 @@ RTL := \
 
 VL := verilator --binary --timing -j 0 -DIVERILOG -Wno-fatal --public-flat-rw
 
-.PHONY: all run build seeds router_age mux_prio clean
+.PHONY: all run build seeds router_age mux_prio dir_unit l1_victim wb_guard clean
 
 all: run
 
@@ -63,5 +63,17 @@ seeds: build
 	done; \
 	echo "SEEDS: pass=$$pass fail=$$fail of $(N)"; exit $$fail
 
+dir_unit:
+	$(VL) --top-module tb_dir_unit -Mdir $(BUILD)_du -o sim_du $(ROOT)/rtl/pkg/tile_pkg.sv $(ROOT)/rtl/directory/dir_ctrl.sv tb_dir_unit.sv
+	$(BUILD)_du/sim_du
+
+l1_victim:
+	$(VL) --top-module tb_l1_victim -Mdir $(BUILD)_lv -o sim_lv $(ROOT)/rtl/pkg/tile_pkg.sv $(ROOT)/rtl/l1/l1_mesi_ctrl.sv tb_l1_victim.sv
+	$(BUILD)_lv/sim_lv
+
+wb_guard:
+	$(VL) --top-module tb_wb_guard -Mdir $(BUILD)_wg -o sim_wg $(ROOT)/rtl/pkg/tile_pkg.sv $(ROOT)/rtl/l2/l2_mem_adapter.sv tb_wb_guard.sv
+	$(BUILD)_wg/sim_wg
+
 clean:
-	rm -rf $(BUILD) $(BUILD)_ra $(BUILD)_mp
+	rm -rf $(BUILD) $(BUILD)_ra $(BUILD)_mp $(BUILD)_du $(BUILD)_lv $(BUILD)_wg

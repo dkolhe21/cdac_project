@@ -80,6 +80,14 @@ module tb_independent;
   int MAX_WAIT = 20000;
   bit stall_en = 1'b0;
 
+`define DUMP_T(T) \
+        $display("  T%0d mesi=%0d dir_state=%0d owner=%0d sharers=%04b valid=%0d bp=%0d brv=%b bru=%b rtry=%b adp_rsp=%b adp_st=%0d txo=%b", \
+                 T, mesi_state[T], dir_state[T], dir_owner[T], dir_sharers[T], dir_valid[T], \
+                 dut.g_tile[T].u_cpu_tile.u_dir.bank_pending, dut.g_tile[T].u_cpu_tile.u_dir.bank_rsp_valid, \
+                 dut.g_tile[T].u_cpu_tile.u_dir.bank_rsp_used, dut.g_tile[T].u_cpu_tile.u_dir.retry_cycle, \
+                 dut.g_tile[T].u_cpu_tile.u_adp.rsp_valid, dut.g_tile[T].u_cpu_tile.u_adp.state, \
+                 dut.g_tile[T].u_cpu_tile.u_dir.tx_oflow_o);
+
   // ---------------- core transaction ----------------
   // Holds req_valid until the response is observed, so a ready drop cannot
   // lose the request (no testbench-induced losses).
@@ -101,9 +109,10 @@ module tb_independent;
     while (!core_rsp_valid[t]) begin
       @(negedge clk);
       if (++g > MAX_WAIT) begin
-        for (int q = 0; q < 4; q++)
-          $display("  T%0d mesi=%0d dir_state=%0d owner=%0d sharers=%04b valid=%0d",
-                   q, mesi_state[q], dir_state[q], dir_owner[q], dir_sharers[q], dir_valid[q]);
+        `DUMP_T(0)
+        `DUMP_T(1)
+        `DUMP_T(2)
+        `DUMP_T(3)
         $fatal(1, "timeout rsp t=%0d addr=%08h type=%0d is_write=%b", t, a, typ, isw);
       end
     end
@@ -343,6 +352,16 @@ module tb_independent;
         rd_expect((k + 3) % 4, 32'((k / 32) * 32'h2000) + 32'((k % 32) << 6));
       mem_stress = 1'b0;
       repeat (200) @(posedge clk);
+    end
+
+    // bit6 - dirty L2 victim write-back: 40 lines homed at tile 0 written
+    // only by tile 0 (the 32-line bank evicts 8), then read by tile 1, which
+    // never touched them: the evicted lines can only come from the tap.
+    if (mode_arg[6]) begin
+      for (int k = 0; k < 40; k++)
+        wr(0, 32'((200 + k) << 6), 64'hACED_0000_0000_0000 | 64'(k));
+      for (int k = 0; k < 8; k++)
+        rd_expect(1, 32'((200 + k) << 6));
     end
 
     // bit4 - reset in traffic, run last (reset discards dirty state)

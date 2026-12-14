@@ -25,6 +25,8 @@ module dir_ctrl import tile_pkg::*; #(
   output logic [LINE_BITS/8-1:0]        bank_req_wstrb,
   output bank_src_e                     bank_req_source,
   input  logic                          bank_rsp_valid,
+  input  logic                          bank_rsp_is_write,
+  output logic                          bank_rsp_ready,
   input  logic [LINE_BITS-1:0]          bank_rsp_rdata,
   input  logic [LINE_BITS/8-1:0]        bank_rsp_rstrb,
   input  logic                          bank_rsp_rlast,
@@ -72,6 +74,10 @@ module dir_ctrl import tile_pkg::*; #(
   logic [TILE_ID_W-1:0]  req_tile, req_tile_d;
   logic [1:0]            phase, phase_d;
   logic [TILE_COUNT-1:0] inv_mask, inv_mask_d;
+  // INV bookkeeping: sent this transaction, and tiles released by PUTS/PUTM whose
+  // INVACK may still be in flight (a duplicate that must never count again).
+  logic [TILE_COUNT-1:0] inv_sent_mask, inv_sent_mask_d;
+  logic [TILE_COUNT-1:0] dup_mask, dup_mask_d;
   logic                  data_sent, data_sent_d;
   logic                  serving, serving_d;
 
@@ -106,7 +112,15 @@ module dir_ctrl import tile_pkg::*; #(
   // Bank request/response scoreboard: the bank port has no transaction tag, so
   // a read may only consume the response when it is the last one outstanding.
   logic [3:0]            bank_pending;
-  wire                   bank_rsp_last = bank_rsp_valid && (bank_pending == 4'd1);
+  logic                  bank_rsp_used;
+  // Responses return in order and each carries its request type.  Only read
+  // data is ever needed by the FSM; write acks and unneeded reads are retired.
+  wire                   bank_rsp_rd   = bank_rsp_valid && !bank_rsp_is_write;
+  wire                   retry_cycle   = (iss_n != 2'd0) && !({1'b0,iss_n} <= tx_free);
+  // Hold a needed read response until its send fits in the TX queue.
+  assign bank_rsp_ready = bank_rsp_valid &&
+                          (bank_rsp_is_write || !bank_rsp_used ||
+                           (!retry_cycle && (tx_push_ok || (iss_n == 2'd0))));
 
   // TX engine
   msg_type_t             txq_msg  [TX_DEPTH];
@@ -384,6 +398,8 @@ module dir_ctrl import tile_pkg::*; #(
     req_tile_d           = req_tile;
     phase_d              = phase;
     inv_mask_d           = inv_mask;
+    inv_sent_mask_d      = inv_sent_mask;
+    dup_mask_d           = dup_mask;
     data_sent_d          = data_sent;
     serving_d            = serving;
     cur_idx_d            = cur_idx;
@@ -405,6 +421,7 @@ module dir_ctrl import tile_pkg::*; #(
     dfw_guard_src_mask_d = dfw_guard_src_mask;
     dfw_dup              = 1'b0;
     pop                  = 1'b0;
+    bank_rsp_used        = 1'b0;
 
     iss0_msg  = MSG_RSVD0; iss0_dst  = '0; iss0_addr = '0; iss0_we = 1'b0; iss0_excl = 1'b0;
     iss1_msg  = MSG_RSVD0; iss1_dst  = '0; iss1_addr = '0; iss1_we = 1'b0; iss1_excl = 1'b0;
@@ -425,7 +442,8 @@ module dir_ctrl import tile_pkg::*; #(
         bank_req_addr   = dline;
         bank_req_source = SRC_REMOTE;
         phase_d         = 2'd1;
-      end else if (bank_rsp_last) begin
+      end else if (bank_rsp_rd) begin
+        bank_rsp_used = 1'b1;
         send(MSG_DATA, req_tile, dline, 1'b0, (pending_op == POP_GETM));
         iss_data_is_bank = 1'b1;
         if (state == DIR_S) sharers_d = sharers | (TILE_COUNT'(1) << req_tile);
@@ -503,7 +521,8 @@ module dir_ctrl import tile_pkg::*; #(
             bank_req_addr   = v_addr;
             bank_req_source = SRC_REMOTE;
             phase_d         = 2'd1;
-          end else if (bank_rsp_last) begin
+          end else if (bank_rsp_rd) begin
+            bank_rsp_used = 1'b1;
             valid_d      = 1'b0;
             line_dirty_d = 1'b0;
             state_d      = DIR_MEM_WAIT;
@@ -525,7 +544,8 @@ module dir_ctrl import tile_pkg::*; #(
         bank_req_addr   = dline;
         bank_req_source = SRC_REMOTE;
         phase_d         = 2'd1;
-      end else if (phase == 2'd1 && bank_rsp_last) begin
+      end else if (phase == 2'd1 && bank_rsp_rd) begin
+        bank_rsp_used = 1'b1;
         send(MSG_DATA, req_tile, dline, 1'b0, 1'b1);
         iss_data_is_bank = 1'b1;
         valid_d     = 1'b1;
@@ -544,21 +564,40 @@ module dir_ctrl import tile_pkg::*; #(
     end else if (state == DIR_INV_WAIT) begin
       if (inv_mask != '0) begin
         send(MSG_INV, low_tile(inv_mask), dline, 1'b0, 1'b0);
+        inv_sent_mask_d = inv_sent_mask | (TILE_COUNT'(1) << low_tile(inv_mask));
         inv_mask_d = inv_mask & (inv_mask - TILE_COUNT'(1));
       end
       if (rx_item_ready && h_addr == dline) begin
         if (h_msg == MSG_INVACK) begin
-          pop       = 1'b1;
-          sharers_d = sharers & ~(TILE_COUNT'(1) << h_src);
+          pop = 1'b1;
+          if (dup_mask[h_src]) begin
+            // duplicate INVACK from the PUTS/PUTM race: never counts
+            dup_mask_d = dup_mask & ~(TILE_COUNT'(1) << h_src);
+          end else if (inv_sent_mask[h_src]) begin
+            sharers_d       = sharers & ~(TILE_COUNT'(1) << h_src);
+            inv_sent_mask_d = inv_sent_mask & ~(TILE_COUNT'(1) << h_src);
+          end else begin
+`ifndef SYNTHESIS
+            $error("[A_INVACK_UNSOLICITED] INVACK from tile %0d for 0x%0h was never sent an INV", h_src, h_addr);
+`endif
+          end
         end else if (h_msg == MSG_PUTS) begin
           // Concurrent replacement eviction: the L1 that sent PUTS from E is
           // waiting for PUTACK before re-issuing its deferred miss.
           pop       = 1'b1;
           sharers_d = sharers & ~(TILE_COUNT'(1) << h_src);
+          if (inv_sent_mask[h_src]) begin
+            dup_mask_d      = dup_mask | (TILE_COUNT'(1) << h_src);
+            inv_sent_mask_d = inv_sent_mask & ~(TILE_COUNT'(1) << h_src);
+          end
           send(MSG_PUTACK, h_src, h_addr, 1'b0, 1'b0);
         end else if (h_msg == MSG_PUTM) begin
           pop               = 1'b1;
           sharers_d         = sharers & ~(TILE_COUNT'(1) << h_src);
+          if (inv_sent_mask[h_src]) begin
+            dup_mask_d      = dup_mask | (TILE_COUNT'(1) << h_src);
+            inv_sent_mask_d = inv_sent_mask & ~(TILE_COUNT'(1) << h_src);
+          end
           bank_req_valid    = 1'b1;
           bank_req_is_write = 1'b1;
           bank_req_dirty    = 1'b1;
@@ -581,7 +620,8 @@ module dir_ctrl import tile_pkg::*; #(
           bank_req_addr   = dline;
           bank_req_source = SRC_REMOTE;
           phase_d         = 2'd1;
-        end else if (bank_rsp_last) begin
+        end else if (bank_rsp_rd) begin
+          bank_rsp_used = 1'b1;
           send(MSG_DATA, req_tile, dline, 1'b0, 1'b1);
           iss_data_is_bank = 1'b1;
           data_sent_d = 1'b1;
@@ -589,7 +629,8 @@ module dir_ctrl import tile_pkg::*; #(
         end
       end
     end else if (state == DIR_FWD_WAIT) begin
-      if (phase == 2'd1 && bank_rsp_last && !data_sent) begin
+      if (phase == 2'd1 && bank_rsp_rd && !data_sent) begin
+        bank_rsp_used = 1'b1;
         send(MSG_DATA, req_tile, dline, 1'b0, (pending_op == POP_GETM));
         iss_data_is_bank = 1'b1;
         data_sent_d = 1'b1;
@@ -767,7 +808,8 @@ module dir_ctrl import tile_pkg::*; #(
               req_tile_d   = h_src;
               owner_d      = '0;
               sharers_d    = sharers & ~(TILE_COUNT'(1) << h_src);
-              inv_mask_d   = sharers & ~(TILE_COUNT'(1) << h_src);
+              inv_mask_d      = sharers & ~(TILE_COUNT'(1) << h_src);
+              inv_sent_mask_d = '0;
               state_d      = DIR_INV_WAIT;
               phase_d      = 2'd0;
               data_sent_d  = 1'b0;
@@ -824,7 +866,13 @@ module dir_ctrl import tile_pkg::*; #(
                 line_dirty_d      = 1'b1;
               end
             end else begin
-              pop = 1'b1; // late/duplicate ack or forward data: discard, never block the VC queue
+              pop = 1'b1; // never block the VC queue
+              if (h_msg == MSG_INVACK) begin
+                if (dup_mask[h_src]) dup_mask_d = dup_mask & ~(TILE_COUNT'(1) << h_src);
+`ifndef SYNTHESIS
+                else $error("[A_INVACK_UNMATCHED] INVACK from tile %0d for 0x%0h with no outstanding INV", h_src, h_addr);
+`endif
+              end
             end
           end
 
@@ -873,7 +921,13 @@ module dir_ctrl import tile_pkg::*; #(
             end else if (h_msg == MSG_PUTS) begin
               pop = 1'b1;
             end else begin
-              pop = 1'b1; // late/duplicate ack or forward data: discard
+              pop = 1'b1; // never block the VC queue
+              if (h_msg == MSG_INVACK) begin
+                if (dup_mask[h_src]) dup_mask_d = dup_mask & ~(TILE_COUNT'(1) << h_src);
+`ifndef SYNTHESIS
+                else $error("[A_INVACK_UNMATCHED] INVACK from tile %0d for 0x%0h with no outstanding INV", h_src, h_addr);
+`endif
+              end
             end
           end
 
@@ -883,7 +937,13 @@ module dir_ctrl import tile_pkg::*; #(
     end
     // If the cycle's messages do not fit in the TX queue, nothing commits and
     // the FSM retries next cycle (no message is ever dropped).
-    if ((iss_n != 2'd0) && !tx_push_ok && !bank_rsp_last) begin
+    // Same condition as tx_push_ok, written inline so this block never reads
+    // tx_push_ok (which depends on iss_n): that was the UNOPTFLAT loop.
+    if ((iss_n != 2'd0) && !({1'b0,iss_n} <= tx_free)) begin
+      // No side effect may happen in a retried cycle.
+      pop            = 1'b0;
+      bank_req_valid = 1'b0;
+      dfw_dup        = 1'b0;
       state_d              = state;
       valid_d              = valid;
       dline_d              = dline;
@@ -893,6 +953,8 @@ module dir_ctrl import tile_pkg::*; #(
       req_tile_d           = req_tile;
       phase_d              = phase;
       inv_mask_d           = inv_mask;
+    inv_sent_mask_d      = inv_sent_mask;
+    dup_mask_d           = dup_mask;
       data_sent_d          = data_sent;
       serving_d            = serving;
       evict_sub_d          = evict_sub;
@@ -973,6 +1035,8 @@ module dir_ctrl import tile_pkg::*; #(
       req_tile   <= '0;
       phase      <= 2'd0;
       inv_mask   <= '0;
+      inv_sent_mask <= '0;
+      dup_mask      <= '0;
       data_sent  <= 1'b0;
       serving    <= 1'b0;
       evict_sub  <= EVICT_NONE;
@@ -1028,6 +1092,8 @@ module dir_ctrl import tile_pkg::*; #(
       req_tile   <= req_tile_d;
       phase      <= phase_d;
       inv_mask   <= inv_mask_d;
+      inv_sent_mask <= inv_sent_mask_d;
+      dup_mask      <= dup_mask_d;
       data_sent  <= data_sent_d;
       serving    <= serving_d;
       evict_sub  <= evict_sub_d;
@@ -1083,9 +1149,9 @@ module dir_ctrl import tile_pkg::*; #(
         end
         tx_wr <= tx_wr + iss_n;
       end
-      bank_pending <= bank_pending + (bank_req_valid ? 4'd1 : 4'd0) - (bank_rsp_valid ? 4'd1 : 4'd0);
+      bank_pending <= bank_pending + (bank_req_valid ? 4'd1 : 4'd0) - (bank_rsp_ready ? 4'd1 : 4'd0);
 `ifndef SYNTHESIS
-      if (bank_rsp_valid && (bank_pending == 4'd0))
+      if (bank_rsp_ready && (bank_pending == 4'd0))
         $error("[A_BANK_RSP_WITHOUT_REQ] bank response with no outstanding request");
       if (bank_pending >= 4'd15)
         $error("[A_BANK_PENDING_OVF] bank request scoreboard saturated");

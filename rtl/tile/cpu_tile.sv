@@ -278,6 +278,8 @@ module cpu_tile import tile_pkg::*; #(
   logic [LINE_BITS-1:0]   dir_bank_req_wdata;
   logic [LINE_BITS/8-1:0] dir_bank_req_wstrb;
   logic                   dir_bank_rsp_valid;
+  logic                   dir_bank_rsp_ready;
+  logic                   dir_bank_rsp_is_write;
   logic [LINE_BITS-1:0]   dir_bank_rsp_rdata;
   logic [LINE_BITS/8-1:0] dir_bank_rsp_rstrb;
   logic                   dir_bank_rsp_rlast;
@@ -298,6 +300,8 @@ module cpu_tile import tile_pkg::*; #(
     .bank_req_wstrb     (dir_bank_req_wstrb),
     .bank_req_source    (u_src[3:2]),
     .bank_rsp_valid     (dir_bank_rsp_valid),
+    .bank_rsp_ready     (dir_bank_rsp_ready),
+    .bank_rsp_is_write  (dir_bank_rsp_is_write),
     .bank_rsp_rdata     (dir_bank_rsp_rdata),
     .bank_rsp_rstrb     (dir_bank_rsp_rstrb),
     .bank_rsp_rlast     (dir_bank_rsp_rlast),
@@ -392,6 +396,8 @@ module cpu_tile import tile_pkg::*; #(
     .dir_req_wdata    (dir_bank_req_wdata),
     .dir_req_wstrb    (dir_bank_req_wstrb),
     .dir_rsp_valid    (dir_bank_rsp_valid),
+    .dir_rsp_ready    (dir_bank_rsp_ready),
+    .dir_rsp_is_write (dir_bank_rsp_is_write),
     .dir_rsp_rdata    (dir_bank_rsp_rdata),
     .dir_rsp_rstrb    (dir_bank_rsp_rstrb),
     .dir_rsp_rlast    (dir_bank_rsp_rlast),

@@ -20,6 +20,8 @@ module l2_mem_adapter import tile_pkg::*; (
   input  logic [LINE_BITS-1:0]     dir_req_wdata,
   input  logic [LINE_BITS/8-1:0]   dir_req_wstrb,
   output logic                     dir_rsp_valid,
+  input  logic                     dir_rsp_ready,
+  output logic                     dir_rsp_is_write,
   output logic [LINE_BITS-1:0]     dir_rsp_rdata,
   output logic [LINE_BITS/8-1:0]   dir_rsp_rstrb,
   output logic                     dir_rsp_rlast,
@@ -133,7 +135,7 @@ module l2_mem_adapter import tile_pkg::*; (
   // Keep one write-back slot for the victim of the access in flight: a full
   // queue must stall the bank, never drop a dirty line.
   assign rem_req_valid = (state == S_IDLE) && !q_empty && q_wdata_ready &&
-                         (wb_cnt < WBCW'(WBDEPTH-1));
+                         !rsp_valid && (wb_cnt < WBCW'(WBDEPTH-1));
   assign rem_req_addr  = q_addr[q_rd];
   assign rem_req_we    = q_we[q_rd];
   assign rem_req_dirty = q_dirty[q_rd];
@@ -151,6 +153,7 @@ module l2_mem_adapter import tile_pkg::*; (
   assign mem_wdata = wb_data[wb_rd];
 
   assign dir_rsp_valid = rsp_valid;
+  assign dir_rsp_is_write = cur_we;
   assign dir_rsp_rdata = line_buf;
   assign dir_rsp_rstrb = '1;
   assign dir_rsp_rlast = 1'b1;
@@ -194,7 +197,7 @@ module l2_mem_adapter import tile_pkg::*; (
         wb_addr[i] <= '0;
       end
     end else begin
-      rsp_valid     <= 1'b0;
+      if (rsp_valid && dir_rsp_ready) rsp_valid <= 1'b0;
       q_wdata_rd_q  <= q_rd;
       q_wdata_vld_q <= !q_empty && !rem_accept && !(dir_push && (q_wr == q_rd));
 
